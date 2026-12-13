@@ -21,7 +21,7 @@ export interface AnalysisTarget {
   symbolGuessed: boolean;
 }
 
-type InstRow = {
+export type InstRow = {
   id: number; name: string | null; asset_class: string; analysis_symbol: string | null; price_provider: string | null;
   price_symbol: string | null; symbol: string | null; isin: string | null; broker_ticker: string | null;
 };
@@ -32,7 +32,7 @@ const T212_SUFFIX: Record<string, string> = { p: ".PA", d: ".DE", l: ".L", a: ".
 const ISIN_SUFFIX: Record<string, string> = { US: "", FR: ".PA", DE: ".DE", NL: ".AS", IT: ".MI", ES: ".MC", GB: ".L", CH: ".SW", BE: ".BR", SE: ".ST", FI: ".HE", NO: ".OL", DK: ".CO", AT: ".VI", PT: ".LS", IE: ".IR", CA: ".TO" };
 
 /** Symbole Finnhub d'un titre détenu : choix manuel, puis place de cotation connue, puis ticker du courtier, puis pays de l'ISIN. */
-function finnhubSymbolOf(i: InstRow): { symbol: string | null; guessed: boolean } {
+export function finnhubSymbolOf(i: InstRow): { symbol: string | null; guessed: boolean } {
   if (i.analysis_symbol) return { symbol: i.analysis_symbol, guessed: false };
   if (i.price_provider === "twelvedata" && i.price_symbol) {
     const [sym, mic] = i.price_symbol.split("|");

@@ -14,10 +14,10 @@ interface Result {
 interface Row {
   key: string; name: string; symbol: string; kind: "stock" | "crypto"; held: boolean; origin: "detenu" | "suivi" | "pepite"; weight: number | null; score: number | null;
   chart: Array<{ day: string; close: number }>;
-  currency: string | null; source: string | null; fetchedAt: string | null; status: "ok" | "pending" | "no-source" | "short"; reason: string | null; result: Result | null;
+  currency: string | null; source: string | null; fetchedAt: string | null; status: "ok" | "pending" | "no-source" | "short" | "error"; reason: string | null; result: Result | null;
 }
 interface JobRun { startedAt: string; finishedAt: string | null; status: "ok" | "error" | "running"; message: string | null }
-interface Resp { hasTwelveDataKey: boolean; lastRun: JobRun | null; refreshing: boolean; lastRefresh: { at: string; message: string } | null; pending: number; horizonMonths: number; rows: Row[] }
+interface Resp { hasPepites: boolean; hasTwelveDataKey: boolean; lastRun: JobRun | null; refreshing: boolean; lastRefresh: { at: string; message: string } | null; pending: number; horizonMonths: number; rows: Row[] }
 
 const TAG_CLS: Record<Tag["tone"], string> = { positif: "bg-up/15 text-up", neutre: "bg-panel2 text-text", prudence: "bg-warn/15 text-warn" };
 const SC_CLS: Record<Scenario["id"], string> = { optimiste: "text-up", central: "text-text", pessimiste: "text-down" };
@@ -99,9 +99,9 @@ export default function OpportunitesPage() {
           <button className="btn" disabled={d.refreshing} onClick={() => void refresh()}>{d.refreshing ? "Téléchargement des cours…" : "Actualiser"}</button>
         </div>
         {d.refreshing && <p className="w-full text-xs text-muted">Un an de cours par titre, environ 8 secondes par action avec l'offre gratuite. La page se met à jour toute seule.</p>}
-        {!d.hasTwelveDataKey && (
-          <p className="w-full text-xs text-warn">
-            Il faut la clé gratuite Twelve Data pour les actions et ETF : ajoute-la dans <Link className="underline" to="/parametres">Paramètres</Link>.
+        {!d.hasPepites && (
+          <p className="w-full text-xs text-muted">
+            Les pépites apparaîtront ici après leur première analyse : ouvre <Link className="underline" to="/pepites">Pépites du marché</Link> et suis l'étape indiquée.
           </p>
         )}
       </div>
@@ -123,7 +123,7 @@ export default function OpportunitesPage() {
             {others.map((r) => (
               <li key={r.key}>
                 <span className="text-text">{r.name}</span> ({r.symbol}) :{" "}
-                {r.status === "pending" ? "cours en cours de téléchargement." : r.reason}
+                <span className={r.status === "error" ? "text-down" : ""}>{r.status === "pending" ? "cours en cours de téléchargement." : r.reason}</span>
               </li>
             ))}
           </ul>
@@ -286,6 +286,10 @@ function Method() {
           l'année passée. Les marchés peuvent sortir de cette fourchette, surtout lors d'une crise ou d'une annonce.
         </li>
         <li>Titres couverts : ceux que tu détiens, ta liste de suivi, et les 10 meilleures pépites du marché (note d'au moins 60/100).</li>
+        <li>
+          Cours des actions et ETF : ceux déjà enregistrés pour ton portefeuille, sinon Twelve Data (offre gratuite surtout américaine), sinon Yahoo Finance
+          (gratuit, toutes places, service non officiel). La source utilisée est indiquée sous chaque titre. Cryptos : CoinGecko.
+        </li>
         <li>Zones à surveiller : plus haut et plus bas sur un an et sur 3 mois, moyennes des 50 et 200 dernières séances.</li>
         <li>Conditions d'invalidation : le franchissement en clôture des extrêmes des 3 derniers mois.</li>
         <li>
