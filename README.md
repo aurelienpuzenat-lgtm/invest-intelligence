@@ -134,7 +134,7 @@ Une conversation pour poser des questions sur ton portefeuille ou sur l'investis
 - **Ollama** (gratuit, privé) : modèle installé sur ton Mac (ollama.com/download, puis `ollama pull llama3.1:8b`). Rien ne quitte ton ordinateur.
 - **Claude** (payant, facultatif) : clé sur console.anthropic.com avec un crédit prépayé (5 $ minimum), distinct de l'abonnement claude.ai. Le coût de chaque réponse est affiché.
 
-Ton portefeuille n'est envoyé à une IA en ligne que si tu coches la case correspondante, et seulement en pourcentages sauf si tu choisis d'inclure les montants. La conversation reste dans ton navigateur.
+Avec ton accord (case ou bouton « Autoriser » dans la conversation, choix mémorisé), l'assistant reçoit un résumé de tes comptes (Trading 212, Bitpanda : liquidités, positions, plus-values, performances), de tes notes, alertes des 7 derniers jours et opportunités. Ton portefeuille n'est envoyé à une IA en ligne que si tu coches la case correspondante, et seulement en pourcentages sauf si tu choisis d'inclure les montants. La conversation reste dans ton navigateur.
 
 ## Limites connues
 

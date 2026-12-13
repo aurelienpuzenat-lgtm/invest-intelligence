@@ -30,6 +30,8 @@ const PROVIDER_INFO: Record<Provider, { name: string; tag: string; text: string 
   claude: { name: "Claude", tag: "payant", text: "Modèles d'Anthropic, les plus fiables ici. Payé à l'usage avec un crédit prépayé sur console.anthropic.com." },
 };
 const SUGGESTIONS = [
+  "Fais-moi un point sur chacun de mes comptes.",
+  "Combien de liquidités ai-je, et sur quel compte ?",
   "Mon portefeuille est-il bien diversifié ?",
   "Quels sont les principaux risques de mon portefeuille ?",
   "Explique-moi simplement la note sur 100 de mes actions.",
@@ -103,6 +105,7 @@ export default function AssistantPage() {
           )}
         </div>
 
+        {!d.config.share[d.config.provider] && <ShareBanner data={d} />}
         <div className="mt-3 space-y-3">
           {msgs.length === 0 && (
             <div>
@@ -166,9 +169,38 @@ export default function AssistantPage() {
   );
 }
 
+function ShareBanner({ data }: { data: ConfigResponse }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const p = data.config.provider;
+  const allow = async () => {
+    setBusy(true);
+    try {
+      await api("/api/assistant/config", { method: "PUT", body: { ...data.config, share: { ...data.config.share, [p]: true } } });
+      await qc.invalidateQueries({ queryKey: ["assistant-config"] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm">
+      <span>
+        L'assistant ne voit pas encore tes comptes ni ton portefeuille : il ne peut répondre qu'aux questions générales.
+        <span className="block text-xs text-muted">
+          En autorisant, {PROVIDER_INFO[p].name} reçoit un résumé (comptes, positions, liquidités, performances, alertes, opportunités), en pourcentages
+          seulement sauf si tu actives les montants. Ton choix est mémorisé.
+        </span>
+      </span>
+      <button className="btn" disabled={busy} onClick={() => void allow()}>Autoriser pour {PROVIDER_INFO[p].name}</button>
+    </div>
+  );
+}
+
 function Settings({ data }: { data: ConfigResponse }) {
   const qc = useQueryClient();
   const [cfg, setCfg] = useState<AssistantConfig>(data.config);
+  // Réglage modifié ailleurs (bandeau de la conversation) : on se resynchronise.
+  useEffect(() => setCfg(data.config), [data.config]);
   const [saved, setSaved] = useState<string | null>(null);
   const ollama = useQuery({
     queryKey: ["ollama-models", data.config.ollamaUrl],
@@ -289,11 +321,11 @@ function Settings({ data }: { data: ConfigResponse }) {
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={cfg.share[p]} onChange={(e) => void update({ share: { [p]: e.target.checked } as Record<Provider, boolean> })} />
             <span>
-              Envoyer un résumé de mon portefeuille à {PROVIDER_INFO[p].name}
+              Envoyer à {PROVIDER_INFO[p].name} un résumé de mes comptes et de mon portefeuille
               <span className="block text-xs text-muted">
                 {p === "ollama"
                   ? "Reste sur ton ordinateur."
-                  : "Positions, poids en %, performances, notes et signaux. Sans cette case, l'assistant ne répond qu'aux questions générales."}
+                  : "Comptes Trading 212 et Bitpanda, positions, liquidités, performances, notes, alertes et opportunités. Sans cette case, l'assistant ne répond qu'aux questions générales. Choix mémorisé."}
               </span>
             </span>
           </label>

@@ -3,6 +3,9 @@ import { getJson } from "../providers/http.js";
 import { analysisOverview } from "./analysis.js";
 import { flagsOverview } from "./flags.js";
 import { computeDashboard } from "./portfolio.js";
+import { accountsOverview } from "./accounts.js";
+import { opportunitiesOverview } from "./opportunities.js";
+import { sql } from "../db.js";
 import { getProviderKey, getSetting, setSetting } from "./settings.js";
 
 export type AiProvider = "groq" | "ollama" | "claude";
@@ -61,16 +64,18 @@ const eur = (x: number) => x.toLocaleString("fr-FR", { style: "currency", curren
 export async function buildContext(userId: number, includeAmounts: boolean): Promise<string> {
   const dash = await computeDashboard(userId);
   const lines: string[] = [`CONTEXTE (données de l'application Invest Intelligence, calculées le ${new Date(dash.asOf).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })})`];
-  if (dash.empty) return `${lines[0]}\nPortefeuille vide : aucune transaction importée.`;
-  if (includeAmounts) lines.push(`Valeur totale : ${eur(dash.totals.value)} ; plus-value latente : ${eur(dash.totals.unrealizedPnl)}.`);
-  lines.push(`Performance (pondérée par le temps) : ${dash.periods.map((p) => `${p.period} ${pct(p.twr)}${p.estimated ? " (estimée)" : ""}`).join(", ")}.`);
-  lines.push("Positions (poids dans le portefeuille, plus-value latente en %, classe, source du dernier cours) :");
-  for (const p of dash.positions.filter((x) => x.quantity > 0).slice(0, 40)) {
-    const src = p.priceSource ? `${p.priceSource.provider} du ${p.priceSource.day}` : "cours estimé";
-    lines.push(`- ${p.name}${p.symbol ? ` (${p.symbol})` : ""} : ${pct(p.weight)}, ${pct(p.unrealizedPct)}, ${p.assetClass}, ${src}${includeAmounts ? `, valeur ${eur(p.value)}` : ""}`);
+  if (dash.empty) lines.push("Aucune transaction importée : la vue d'ensemble ci-dessous vient des comptes connectés par API, s'il y en a.");
+  else {
+    if (includeAmounts) lines.push(`Valeur totale : ${eur(dash.totals.value)} ; plus-value latente : ${eur(dash.totals.unrealizedPnl)}.`);
+    lines.push(`Performance (pondérée par le temps) : ${dash.periods.map((p) => `${p.period} ${pct(p.twr)}${p.estimated ? " (estimée)" : ""}`).join(", ")}.`);
+    lines.push("Positions (poids dans le portefeuille, plus-value latente en %, classe, source du dernier cours) :");
+    for (const p of dash.positions.filter((x) => x.quantity > 0).slice(0, 40)) {
+      const src = p.priceSource ? `${p.priceSource.provider} du ${p.priceSource.day}` : "cours estimé";
+      lines.push(`- ${p.name}${p.symbol ? ` (${p.symbol})` : ""} : ${pct(p.weight)}, ${pct(p.unrealizedPct)}, ${p.assetClass}, ${src}${includeAmounts ? `, valeur ${eur(p.value)}` : ""}`);
+    }
+    lines.push(`Répartition par classe : ${dash.allocation.assetClass.map((s) => `${s.label} ${pct(s.weight)}`).join(", ")}.`);
+    if (dash.warnings.length) lines.push(`Seuils dépassés (réglés par l'utilisateur) : ${dash.warnings.join(" ")}`);
   }
-  lines.push(`Répartition par classe : ${dash.allocation.assetClass.map((s) => `${s.label} ${pct(s.weight)}`).join(", ")}.`);
-  if (dash.warnings.length) lines.push(`Seuils dépassés (réglés par l'utilisateur) : ${dash.warnings.join(" ")}`);
 
   try {
     const a = await analysisOverview(userId);
@@ -87,6 +92,57 @@ export async function buildContext(userId: number, includeAmounts: boolean): Pro
     }
   } catch {
     /* notes et signaux facultatifs */
+  }
+
+  // Comptes (Trading 212, Bitpanda…) : valeur, liquidités, plus-values, revenus, performance, positions.
+  try {
+    const acc = await accountsOverview(userId);
+    if (acc.accounts.length) {
+      const tot = acc.totals.total;
+      const share = (x: number) => (tot > 0 ? pct(x / tot) : "n.d.");
+      lines.push(
+        `COMPTES (page « Mes comptes ») : ${acc.accounts.length} compte(s)${includeAmounts ? `, total ${eur(tot)} dont liquidités ${eur(acc.totals.cash)}` : `, liquidités = ${share(acc.totals.cash)} du total`}${acc.totals.cashKnownFor < acc.accounts.length ? ` (liquidités connues pour ${acc.totals.cashKnownFor} compte(s) seulement)` : ""}.`,
+      );
+      for (const a of acc.accounts) {
+        const perf = a.periods.filter((p) => ["1M", "1Y", "ALL"].includes(p.period)).map((p) => `${p.period} ${pct(p.twr)}${p.estimated ? " (estimée)" : ""}`).join(", ");
+        const money = includeAmounts
+          ? `total ${eur(a.total)}, placements ${eur(a.investments)}, liquidités ${a.cash === null ? "inconnues" : eur(a.cash)}, plus-value latente ${a.unrealizedPnl === null ? "n.d." : eur(a.unrealizedPnl)}, gains réalisés ${eur(a.realizedPnl)}, dividendes ${eur(a.dividends)}, frais ${eur(a.fees)}`
+          : `${share(a.total)} du total, liquidités ${a.cash === null ? "inconnues" : `${a.total > 0 ? pct(a.cash / a.total) : "n.d."} du compte`}`;
+        lines.push(`- ${a.label} (source : ${a.valueSource.label}${a.valueSource.asOf ? `, ${a.valueSource.asOf.slice(0, 16).replace("T", " ")} UTC` : ""}) : ${money} ; plus-value latente ${pct(a.unrealizedPct)} ; performance ${perf || "n.d."}.`);
+        for (const p of a.positions.slice(0, 25))
+          lines.push(`  · ${p.name}${p.symbol ? ` (${p.symbol})` : ""} : ${pct(p.weight)} du compte, ${pct(p.pnlPct)}${includeAmounts ? `, ${eur(p.value)}` : ""}${p.estimated ? " (valeur estimée)" : ""}`);
+        if (a.notes.length) lines.push(`  Remarques : ${a.notes.join(" ")}`);
+      }
+    }
+  } catch {
+    /* comptes facultatifs */
+  }
+
+  // Opportunités du moment : scénarios à 3 mois et signaux.
+  try {
+    const o = await opportunitiesOverview(userId, 3);
+    const ok = o.rows.filter((r) => r.result).slice(0, 15);
+    if (ok.length) {
+      lines.push("OPPORTUNITÉS DU MOMENT (scénarios à 3 mois fondés sur la volatilité passée, pas des prévisions) :");
+      for (const r of ok) {
+        const x = r.result!;
+        const sc = x.scenarios.map((s) => `${s.label.toLowerCase()} ${s.price.toFixed(2)} ${r.currency ?? ""}`).join(", ");
+        lines.push(`- ${r.name} (${r.symbol}, ${r.origin === "detenu" ? "détenu" : r.origin === "suivi" ? "liste de suivi" : "pépite"}) : cours ${x.last.toFixed(2)} ${r.currency ?? ""} au ${x.lastDay} ; ${sc} ; tendance ${x.trend} ; signaux : ${x.tags.map((t) => t.label).join(", ") || "aucun"} [source : ${r.source}]`);
+      }
+    }
+  } catch {
+    /* facultatif */
+  }
+
+  // Alertes des 7 derniers jours.
+  try {
+    const ev = await sql<{ title: string; created_at: Date }[]>`SELECT title, created_at FROM alert_events WHERE user_id = ${userId} AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 20`;
+    if (ev.length) {
+      lines.push("ALERTES DES 7 DERNIERS JOURS :");
+      for (const e of ev) lines.push(`- ${e.created_at.toISOString().slice(0, 10)} : ${e.title.replace(/^\S+\s/, "")}`);
+    }
+  } catch {
+    /* facultatif */
   }
   return lines.join("\n");
 }
@@ -116,6 +172,8 @@ async function callGroq(key: string, model: string, system: string, messages: Ch
   if (!res.ok) {
     if (res.status === 401) throw new Error("Clé Groq refusée : vérifie-la dans Paramètres.");
     if (res.status === 429) throw new Error("Limite gratuite Groq atteinte pour le moment : réessaie dans une minute.");
+    if (res.status === 413 || /too large|tokens per minute|TPM/i.test(j?.error?.message ?? ""))
+      throw new Error("Demande trop longue pour la limite gratuite de Groq : efface la conversation, ou choisis le modèle « llama-3.1-8b-instant » dans les réglages, puis réessaie.");
     throw new Error(`Groq : ${j?.error?.message ?? `erreur HTTP ${res.status}`}`);
   }
   return j?.choices?.[0]?.message?.content?.trim() ?? "";
