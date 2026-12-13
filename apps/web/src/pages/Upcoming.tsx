@@ -1,7 +1,6 @@
 export interface UpcomingItem { slug: string; title: string; phase: number; text: string }
 
 export const UPCOMING: UpcomingItem[] = [
-  { slug: "pepites", title: "Pépites du marché", phase: 2, text: "Détection des petites et moyennes capitalisations prometteuses, notées sur 100 à partir des publications officielles (SEC, AMF)." },
   { slug: "opportunites", title: "Opportunités du moment", phase: 2, text: "Scénarios optimiste, central et pessimiste, zones de prix à surveiller et conditions d'invalidation." },
 ];
 

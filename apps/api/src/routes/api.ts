@@ -22,6 +22,7 @@ import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
 import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
 import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
+import { pepitesOverview, refreshPepites, setSecContact } from "../services/pepites.js";
 import { chat, CLAUDE_MODELS, getAssistantConfig, GROQ_MODELS, ollamaModels, setAssistantConfig } from "../services/assistant.js";
 
 const PERIODS = ["1D", "7D", "1M", "3M", "6M", "1Y", "3Y", "ALL"] as const;
@@ -397,6 +398,31 @@ export async function apiRoutes(app: FastifyInstance) {
     } catch (e) {
       return reply.code(500).send({ error: (e as Error).message });
     }
+  });
+
+  // ---------- Pépites du marché ----------
+  const startPepites = (userId: number) => {
+    void runJob("pepites", async () => ({ result: null, message: await refreshPepites(userId) }));
+  };
+  app.get("/api/pepites", async (req) => {
+    const o = await pepitesOverview(uid(req));
+    // Première visite ou données de plus de 7 jours : analyse lancée en arrière-plan (sauf échec récent).
+    const recentError = o.lastError && Date.now() - Date.parse(o.lastError.at) < 30 * 60_000;
+    if (o.needsRefresh && !o.refreshing && !recentError) {
+      startPepites(uid(req));
+      return { ...o, refreshing: true };
+    }
+    return o;
+  });
+  app.post("/api/pepites/refresh", async (req) => {
+    startPepites(uid(req));
+    return { ok: true };
+  });
+  app.put("/api/pepites/contact", async (req, reply) => {
+    const body = z.object({ contact: z.string().trim().email().max(200).nullable() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Adresse e-mail invalide" });
+    await setSecContact(uid(req), body.data.contact);
+    return { ok: true };
   });
 
   // ---------- Assistant IA ----------

@@ -100,6 +100,10 @@ Pour chaque action détenue et chaque entreprise de ta liste de suivi : une note
 
 Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et colle la clé dans **Paramètres › Fournisseurs de données › Finnhub**. L'offre gratuite couvre surtout les entreprises américaines ; pour d'autres, certaines données peuvent manquer, et l'application l'indique.
 
+## Pépites du marché
+
+Des petites et moyennes entreprises cotées aux États-Unis repérées dans leurs comptes annuels officiels (SEC EDGAR, gratuit, sans clé) : chiffre d'affaires entre 20 M$ et 2 Md$, en hausse d'au moins 10 % sur un an. Chacune reçoit une note sur 100 (croissance 35, marge nette 25, trésorerie générée par l'activité 25, fonds propres 15), avec le lien vers le rapport officiel. Avec la clé Finnhub, la capitalisation boursière est vérifiée et les entreprises de plus de 10 Md$ sont écartées. Analyse chaque dimanche à 5 h, ou à la demande. Ce sont des pistes à étudier, pas des recommandations.
+
 ## Investissements à éviter (signaux d'alerte)
 
 Constats chiffrés sur tes actions, ta liste de suivi et tes cryptos détenues : pertes, chiffre d'affaires en baisse, dette élevée, trésorerie tendue, dividende supérieur au bénéfice, forte baisse du cours, forte volatilité ; pour les cryptos, écart au record, faible liquidité, chute récente, absence de plafond d'émission. Chaque signal affiche la valeur, le seuil, la source et la date. Ce n'est pas une recommandation de vente : c'est un point à vérifier.
@@ -138,7 +142,7 @@ Ton portefeuille n'est envoyé à une IA en ligne que si tu coches la case corre
 ## Prochaines phases
 
 2. Suite : pépites, actions à éviter, notation sur 100.
-3. Pépites du marché, alertes par e-mail.
+3. Alertes par e-mail.
 
 ## Développement
 

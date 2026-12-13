@@ -7,6 +7,7 @@ import { syncAccount } from "../services/sync.js";
 import { checkAlerts } from "../services/alerts.js";
 import { refreshAnalysis } from "../services/analysis.js";
 import { getProviderKey } from "../services/settings.js";
+import { refreshPepites } from "../services/pepites.js";
 
 /**
  * Tâches automatiques (heure de Paris) :
@@ -47,6 +48,12 @@ export function startScheduler() {
   new Cron("0 6 * * *", { timezone: tz, protect: true }, async () => {
     const uid = await firstUserId();
     if (uid && (await getProviderKey(uid, "finnhub"))) await runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid) }));
+  });
+
+  // Pépites du marché (comptes annuels SEC) : chaque dimanche à 5 h.
+  new Cron("0 5 * * 0", { timezone: tz, protect: true }, async () => {
+    const uid = await firstUserId();
+    if (uid) await runJob("pepites", async () => ({ result: null, message: await refreshPepites(uid) }));
   });
 
   // Rattrapage au démarrage (ordinateur éteint la veille).
