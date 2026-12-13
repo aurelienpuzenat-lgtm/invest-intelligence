@@ -10,7 +10,9 @@ interface GemRow {
   revenue: number; revenuePrev: number; growth: number; result: GemScore;
   marketCapMusd: number | null; size: "petite" | "moyenne" | null; industry: string | null; exchange: string | null;
 }
+interface JobRun { startedAt: string; finishedAt: string | null; status: "ok" | "error" | "running"; message: string | null }
 interface PepitesResponse {
+  lastRun: JobRun | null; accountEmail: string | null;
   source: string; capSource: string; hasFinnhubKey: boolean; secContact: string | null;
   filter: { minRevenue: number; maxRevenue: number; minGrowth: number }; maxCapMusd: number;
   refreshing: boolean; needsRefresh: boolean; lastError: { at: string; message: string } | null; fetchedAt: string | null;
@@ -88,29 +90,40 @@ export default function PepitesPage() {
               </div>
             )}
           </div>
-          <button className="btn" disabled={d.refreshing} onClick={() => void refresh()}>
+          <button className="btn" disabled={d.refreshing || !d.secContact} onClick={() => void refresh()}>
             {d.refreshing ? "Analyse en cours…" : "Relancer l'analyse"}
           </button>
         </div>
+        <LastRun run={d.lastRun} refreshing={d.refreshing} fetchedAt={d.fetchedAt} />
         {d.refreshing && (
           <p className="text-xs text-muted">
             Téléchargement des comptes de plusieurs milliers d'entreprises : compte 1 à 3 minutes
             {d.hasFinnhubKey ? ", plus environ 1 minute pour les capitalisations boursières" : ""}. La page se met à jour toute seule.
           </p>
         )}
-        {d.lastError && <p className="text-sm text-down">Échec de la dernière analyse ({fmtDateTime(d.lastError.at)}) : {d.lastError.message}</p>}
         {!d.hasFinnhubKey && (
           <p className="text-xs text-warn">
             Sans clé Finnhub, la capitalisation boursière n'est pas connue : la taille est seulement estimée par le chiffre d'affaires. Ajoute la clé gratuite dans{" "}
             <Link className="underline" to="/parametres">Paramètres</Link>.
           </p>
         )}
-        <SecContact initial={d.secContact} />
+        {d.secContact && <SecContact initial={d.secContact} accountEmail={d.accountEmail} />}
       </div>
+
+      {!d.secContact && (
+        <div className="card border-warn/50 text-sm">
+          <h2 className="font-medium">Une étape nécessaire pour lancer l'analyse</h2>
+          <p className="mt-1 text-muted">
+            La SEC (le gendarme de la Bourse américain) fournit ces données gratuitement, mais refuse les applications qui ne donnent pas d'adresse e-mail de
+            contact. L'adresse n'est envoyée qu'à la SEC, dans chaque demande, et nulle part ailleurs.
+          </p>
+          <SecContact initial={null} accountEmail={d.accountEmail} open />
+        </div>
+      )}
 
       <Method d={d} />
 
-      {!data && !d.refreshing && !d.lastError && <div className="card text-muted">Aucune analyse pour l'instant. Clique sur « Relancer l'analyse ».</div>}
+      {!data && !d.refreshing && d.secContact && d.lastRun?.status !== "error" && <div className="card text-muted">Aucune analyse pour l'instant. Clique sur « Relancer l'analyse ».</div>}
 
       {data && (
         <div className="card overflow-x-auto">
@@ -270,31 +283,49 @@ function Method({ d }: { d: PepitesResponse }) {
   );
 }
 
-function SecContact({ initial }: { initial: string | null }) {
+function LastRun({ run, refreshing, fetchedAt }: { run: JobRun | null; refreshing: boolean; fetchedAt: string | null }) {
+  if (refreshing) return <p className="text-xs text-muted">Analyse en cours{run?.status === "running" ? ` depuis ${fmtDateTime(run.startedAt)}` : ""}…</p>;
+  if (!run) return <p className="text-xs text-muted">Aucune analyse lancée pour l'instant.</p>;
+  if (run.status === "error")
+    return (
+      <p className="text-sm text-down">
+        Dernière analyse en échec ({fmtDateTime(run.startedAt)}) : {run.message}
+        {fetchedAt && <span className="text-muted"> Les résultats affichés datent de l'analyse réussie du {fmtDateTime(fetchedAt)}.</span>}
+      </p>
+    );
+  return <p className="text-xs text-up">Dernière analyse réussie le {fmtDateTime(run.finishedAt ?? run.startedAt)} : {run.message}</p>;
+}
+
+function SecContact({ initial, accountEmail, open }: { initial: string | null; accountEmail: string | null; open?: boolean }) {
   const qc = useQueryClient();
   const [v, setV] = useState(initial ?? "");
   const [msg, setMsg] = useState<string | null>(null);
-  const save = async () => {
+  const save = async (value: string) => {
     try {
-      await api("/api/pepites/contact", { method: "PUT", body: { contact: v.trim() || null } });
-      setMsg("Enregistré.");
+      await api("/api/pepites/contact", { method: "PUT", body: { contact: value.trim() || null } });
+      setMsg(value.trim() ? "Enregistré. Analyse lancée : compte 2 à 4 minutes." : "Adresse retirée.");
       await qc.invalidateQueries({ queryKey: ["pepites"] });
     } catch (e) {
       setMsg((e as Error).message);
     }
   };
-  return (
-    <details className="text-xs text-muted" open={!!initial}>
-      <summary className="cursor-pointer">E-mail de contact pour la SEC (facultatif)</summary>
-      <p className="mt-1">
-        La SEC demande aux applications qui lisent ses données de s'identifier, si possible avec une adresse de contact. Elle n'est envoyée qu'à la SEC.
-        Remplis-la seulement si l'analyse échoue avec « accès refusé ».
-      </p>
-      <div className="mt-1 flex max-w-md gap-2">
-        <input className="input" type="email" placeholder="ton@email.fr" value={v} onChange={(e) => setV(e.target.value)} />
-        <button className="btn" onClick={() => void save()}>OK</button>
+  const form = (
+    <>
+      {accountEmail && !initial && (
+        <button className="btn mt-2" onClick={() => void save(accountEmail)}>Utiliser mon e-mail de connexion ({accountEmail})</button>
+      )}
+      <div className="mt-2 flex max-w-md gap-2">
+        <input className="input" type="email" placeholder="ou une autre adresse" value={v} onChange={(e) => setV(e.target.value)} />
+        <button className="btn-ghost" disabled={!v.trim()} onClick={() => void save(v)}>OK</button>
       </div>
-      {msg && <p className="mt-1">{msg}</p>}
+      {msg && <p className="mt-1 text-xs">{msg}</p>}
+    </>
+  );
+  if (open) return form;
+  return (
+    <details className="text-xs text-muted">
+      <summary className="cursor-pointer">E-mail de contact transmis à la SEC : {initial}</summary>
+      {form}
     </details>
   );
 }

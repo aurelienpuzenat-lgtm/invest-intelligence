@@ -14,3 +14,12 @@ export async function runJob<T>(job: string, fn: () => Promise<{ result: T; mess
     return null;
   }
 }
+
+/** Dernière exécution d'une tâche (persistante, visible même après un redémarrage). */
+export async function lastJobRun(job: string) {
+  const [r] = await sql<{ started_at: Date; finished_at: Date | null; status: string; message: string | null }[]>`
+    SELECT started_at, finished_at, status, message FROM job_runs WHERE job = ${job} ORDER BY started_at DESC LIMIT 1`;
+  return r
+    ? { startedAt: r.started_at.toISOString(), finishedAt: r.finished_at?.toISOString() ?? null, status: r.status as "ok" | "error" | "running", message: r.message }
+    : null;
+}

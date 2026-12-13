@@ -22,7 +22,7 @@ export async function secFrame(ua: string, tag: string, period: string): Promise
   } catch (e) {
     if (e instanceof ProviderError && e.status === 404) return new Map(); // indicateur absent pour cette période
     if (e instanceof ProviderError && e.status === 403)
-      throw new ProviderError("SEC", "accès refusé. La SEC demande parfois une adresse e-mail de contact : renseigne-la dans la page Pépites du marché.", 403);
+      throw new ProviderError("SEC", "accès refusé par la SEC. Elle exige une adresse e-mail de contact valide : vérifie celle indiquée en haut de la page Pépites du marché.", 403);
     throw e;
   }
 }

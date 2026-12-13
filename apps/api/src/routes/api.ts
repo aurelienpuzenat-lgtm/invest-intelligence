@@ -430,14 +430,17 @@ export async function apiRoutes(app: FastifyInstance) {
   app.get("/api/pepites", async (req) => {
     const o = await pepitesOverview(uid(req));
     // Première visite ou données de plus de 7 jours : analyse lancée en arrière-plan (sauf échec récent).
+    // Sans e-mail de contact, la SEC refuse l'accès : on attend que l'utilisateur le renseigne.
     const recentError = o.lastError && Date.now() - Date.parse(o.lastError.at) < 30 * 60_000;
-    if (o.needsRefresh && !o.refreshing && !recentError) {
+    if (o.secContact && o.needsRefresh && !o.refreshing && !recentError) {
       startPepites(uid(req));
       return { ...o, refreshing: true };
     }
     return o;
   });
-  app.post("/api/pepites/refresh", async (req) => {
+  app.post("/api/pepites/refresh", async (req, reply) => {
+    const o = await pepitesOverview(uid(req));
+    if (!o.secContact) return reply.code(400).send({ error: "Indique d'abord l'e-mail de contact demandé par la SEC." });
     startPepites(uid(req));
     return { ok: true };
   });
@@ -445,6 +448,7 @@ export async function apiRoutes(app: FastifyInstance) {
     const body = z.object({ contact: z.string().trim().email().max(200).nullable() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Adresse e-mail invalide" });
     await setSecContact(uid(req), body.data.contact);
+    if (body.data.contact) startPepites(uid(req)); // analyse lancée dès que l'adresse est enregistrée
     return { ok: true };
   });
 

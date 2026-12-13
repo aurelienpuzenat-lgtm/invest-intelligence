@@ -4,6 +4,7 @@ import { finnhubProfile, type FinnhubProfile } from "../providers/finnhub.js";
 import { sleep } from "../providers/http.js";
 import { SEC_SOURCE, secFrame, secTickers, secUserAgent, type FramePoint } from "../providers/sec.js";
 import { cached } from "./market.js";
+import { lastJobRun } from "./jobs.js";
 import { getProviderKey, getSetting, setSetting } from "./settings.js";
 
 const CACHE_KEY = "pepites:v1";
@@ -187,7 +188,11 @@ export async function refreshPepites(userId: number): Promise<string> {
 export async function pepitesOverview(userId: number) {
   const [row] = await sql<{ data: PepitesData; fetched_at: Date }[]>`SELECT data, fetched_at FROM market_cache WHERE key = ${CACHE_KEY}`;
   const stale = !row || Date.now() - row.fetched_at.getTime() > TTL;
+  const [user] = await sql<{ email: string }[]>`SELECT email FROM users WHERE id = ${userId}`;
+  const lastRun = await lastJobRun("pepites");
   return {
+    lastRun,
+    accountEmail: user?.email ?? null,
     source: SEC_SOURCE,
     capSource: FH_SOURCE,
     hasFinnhubKey: !!(await getProviderKey(userId, "finnhub")),

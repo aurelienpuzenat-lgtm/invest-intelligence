@@ -12,10 +12,12 @@ interface Result {
   scenarios: Scenario[]; zones: Zone[]; tags: Tag[]; trend: "haussiere" | "baissiere" | "neutre" | "inconnue";
 }
 interface Row {
-  key: string; name: string; symbol: string; kind: "stock" | "crypto"; held: boolean; weight: number | null; score: number | null;
+  key: string; name: string; symbol: string; kind: "stock" | "crypto"; held: boolean; origin: "detenu" | "suivi" | "pepite"; weight: number | null; score: number | null;
+  chart: Array<{ day: string; close: number }>;
   currency: string | null; source: string | null; fetchedAt: string | null; status: "ok" | "pending" | "no-source" | "short"; reason: string | null; result: Result | null;
 }
-interface Resp { hasTwelveDataKey: boolean; refreshing: boolean; lastRefresh: { at: string; message: string } | null; pending: number; horizonMonths: number; rows: Row[] }
+interface JobRun { startedAt: string; finishedAt: string | null; status: "ok" | "error" | "running"; message: string | null }
+interface Resp { hasTwelveDataKey: boolean; lastRun: JobRun | null; refreshing: boolean; lastRefresh: { at: string; message: string } | null; pending: number; horizonMonths: number; rows: Row[] }
 
 const TAG_CLS: Record<Tag["tone"], string> = { positif: "bg-up/15 text-up", neutre: "bg-panel2 text-text", prudence: "bg-warn/15 text-warn" };
 const SC_CLS: Record<Scenario["id"], string> = { optimiste: "text-up", central: "text-text", pessimiste: "text-down" };
@@ -35,6 +37,7 @@ export default function OpportunitesPage() {
   const qc = useQueryClient();
   const [h, setH] = useState(3);
   const [onlySignals, setOnlySignals] = useState(false);
+  const [origin, setOrigin] = useState<"" | Row["origin"]>("");
   const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ["opportunities", h],
@@ -51,7 +54,8 @@ export default function OpportunitesPage() {
   if (q.isError) return <div className="card text-down">{(q.error as Error).message}</div>;
   const d = q.data!;
   const ok = d.rows.filter((r) => r.result);
-  const shown = onlySignals ? ok.filter((r) => r.result!.tags.some((t) => t.tone === "positif")) : ok;
+  const shown = ok.filter((r) => (!onlySignals || r.result!.tags.some((t) => t.tone === "positif")) && (!origin || r.origin === origin));
+  const count = (o: Row["origin"]) => ok.filter((r) => r.origin === o).length;
   const others = d.rows.filter((r) => !r.result);
 
   return (
@@ -76,13 +80,22 @@ export default function OpportunitesPage() {
               <option value={12}>1 an</option>
             </select>
           </label>
+          <div className="flex gap-1">
+            {([["", `Tous (${ok.length})`], ["detenu", `Détenus (${count("detenu")})`], ["suivi", `Suivis (${count("suivi")})`], ["pepite", `Pépites (${count("pepite")})`]] as const).map(([v, l]) => (
+              <button key={v} className={`rounded-lg border px-2.5 py-1 text-xs ${origin === v ? "border-text bg-panel2" : "border-line text-muted hover:bg-panel2"}`} onClick={() => setOrigin(v)}>{l}</button>
+            ))}
+          </div>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={onlySignals} onChange={(e) => setOnlySignals(e.target.checked)} />
             Seulement les titres avec un signal favorable
           </label>
         </div>
         <div className="flex items-center gap-3">
-          {d.lastRefresh && <span className="text-xs text-muted">Dernière mise à jour {fmtDateTime(d.lastRefresh.at)} : {d.lastRefresh.message}</span>}
+          {d.lastRun && !d.refreshing && (
+            <span className={`text-xs ${d.lastRun.status === "error" ? "text-down" : "text-muted"}`}>
+              {d.lastRun.status === "error" ? "Dernière mise à jour en échec" : "Dernière mise à jour"} le {fmtDateTime(d.lastRun.finishedAt ?? d.lastRun.startedAt)} : {d.lastRun.message}
+            </span>
+          )}
           <button className="btn" disabled={d.refreshing} onClick={() => void refresh()}>{d.refreshing ? "Téléchargement des cours…" : "Actualiser"}</button>
         </div>
         {d.refreshing && <p className="w-full text-xs text-muted">Un an de cours par titre, environ 8 secondes par action avec l'offre gratuite. La page se met à jour toute seule.</p>}
@@ -135,7 +148,7 @@ function Card({ r, open, onToggle }: { r: Row; open: boolean; onToggle: () => vo
             {r.name} <span className="text-xs text-muted">{r.symbol}</span>
           </div>
           <div className="text-xs text-muted">
-            {r.held ? `Détenu${r.weight !== null ? ` · ${fmtWeight(r.weight)} du portefeuille` : ""}` : "Liste de suivi"}
+            {r.origin === "detenu" ? `Détenu${r.weight !== null ? ` · ${fmtWeight(r.weight)} du portefeuille` : ""}` : r.origin === "suivi" ? "Liste de suivi" : "Pépite du marché (non détenue)"}
             {r.score !== null && ` · note ${r.score}/100`} · tendance : {TREND[x.trend].toLowerCase()}
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -144,6 +157,7 @@ function Card({ r, open, onToggle }: { r: Row; open: boolean; onToggle: () => vo
             ))}
           </div>
         </div>
+        <div className="hidden md:block"><Chart r={r} small /></div>
         <div className="grid grid-cols-3 gap-4 text-right">
           {x.scenarios.map((s) => (
             <div key={s.id}>
@@ -157,6 +171,13 @@ function Card({ r, open, onToggle }: { r: Row; open: boolean; onToggle: () => vo
 
       {open && (
         <div className="mt-4 grid gap-4 border-t border-line pt-4 text-sm lg:grid-cols-2">
+          <div className="lg:col-span-2">
+            <Chart r={r} />
+            <p className="mt-1 text-[11px] text-muted">
+              Cours de clôture sur un an. Pointillés : plus haut et plus bas des 3 derniers mois (conditions d'invalidation) et moyenne 200 séances. À droite :
+              fourchette des scénarios à {x.horizonMonths === 12 ? "1 an" : `${x.horizonMonths} mois`}.
+            </p>
+          </div>
           <div>
             <h3 className="font-medium">Scénarios à {x.horizonMonths === 12 ? "1 an" : `${x.horizonMonths} mois`}</h3>
             <div className="mt-2 space-y-3">
@@ -208,6 +229,52 @@ function Card({ r, open, onToggle }: { r: Row; open: boolean; onToggle: () => vo
   );
 }
 
+/** Graphique des cours, zones à surveiller et cône des scénarios (SVG, sans bibliothèque). */
+function Chart({ r, small }: { r: Row; small?: boolean }) {
+  const x = r.result!;
+  const pts = r.chart;
+  if (pts.length < 2) return null;
+  const W = small ? 180 : 900;
+  const H = small ? 48 : 220;
+  const pad = small ? 2 : 8;
+  const histW = small ? W : W * 0.8;
+  const zone = (id: string) => x.zones.find((z) => z.id === id)?.price ?? null;
+  const opt = x.scenarios.find((s) => s.id === "optimiste")!.price;
+  const pes = x.scenarios.find((s) => s.id === "pessimiste")!.price;
+  const values = [...pts.map((p) => p.close), ...(small ? [] : [opt, pes])];
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const y = (v: number) => pad + (H - 2 * pad) * (1 - (v - lo) / (hi - lo || 1));
+  const xi = (i: number) => (i / (pts.length - 1)) * histW;
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${xi(i).toFixed(1)},${y(p.close).toFixed(1)}`).join(" ");
+  const up = pts[pts.length - 1]!.close >= pts[0]!.close;
+  const line = (v: number | null, color: string, label: string) =>
+    v === null ? null : (
+      <g key={label}>
+        <line x1={0} x2={W} y1={y(v)} y2={y(v)} stroke={color} strokeDasharray="4 4" strokeWidth={1} opacity={0.7} />
+        <text x={4} y={y(v) - 3} fill={color} fontSize={11}>{label}</text>
+      </g>
+    );
+  const lastX = histW;
+  const lastY = y(x.last);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className={small ? "h-12 w-44" : "h-56 w-full"} preserveAspectRatio="none" role="img" aria-label={`Cours de ${r.name} sur un an`}>
+      {!small && (
+        <>
+          {line(zone("resistance"), "#f59e0b", "Plus haut 3 mois")}
+          {line(zone("support"), "#f59e0b", "Plus bas 3 mois")}
+          {line(zone("sma200"), "#94a3b8", "Moyenne 200 séances")}
+          <polygon points={`${lastX},${lastY} ${W},${y(opt)} ${W},${y(pes)}`} fill="#3b82f6" opacity={0.15} />
+          <line x1={lastX} y1={lastY} x2={W} y2={y(opt)} stroke="#22c55e" strokeWidth={1.5} />
+          <line x1={lastX} y1={lastY} x2={W} y2={lastY} stroke="#cbd5e1" strokeWidth={1.5} />
+          <line x1={lastX} y1={lastY} x2={W} y2={y(pes)} stroke="#ef4444" strokeWidth={1.5} />
+        </>
+      )}
+      <path d={path} fill="none" stroke={small ? (up ? "#22c55e" : "#ef4444") : "#3b82f6"} strokeWidth={small ? 1.5 : 2} vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
 function Method() {
   return (
     <details className="card text-sm">
@@ -218,6 +285,7 @@ function Method() {
           Optimiste et pessimiste : la fourchette dans laquelle le cours serait resté 8 fois sur 10 si les variations futures ressemblaient à celles de
           l'année passée. Les marchés peuvent sortir de cette fourchette, surtout lors d'une crise ou d'une annonce.
         </li>
+        <li>Titres couverts : ceux que tu détiens, ta liste de suivi, et les 10 meilleures pépites du marché (note d'au moins 60/100).</li>
         <li>Zones à surveiller : plus haut et plus bas sur un an et sur 3 mois, moyennes des 50 et 200 dernières séances.</li>
         <li>Conditions d'invalidation : le franchissement en clôture des extrêmes des 3 derniers mois.</li>
         <li>

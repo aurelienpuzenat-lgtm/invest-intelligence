@@ -1,9 +1,10 @@
 import { computeScenarios, type Close, type ScenarioResult } from "@ii/core";
 import { sql } from "../db.js";
-import { fetchCoinGeckoDaily } from "../providers/coingecko.js";
+import { fetchCoinGeckoDaily, findCoinGeckoId } from "../providers/coingecko.js";
 import { FINNHUB_SUFFIX } from "../providers/finnhub.js";
 import { fetchTwelveDataDaily } from "../providers/twelvedata.js";
 import { analysisOverview } from "./analysis.js";
+import { lastJobRun } from "./jobs.js";
 import { cached } from "./market.js";
 import { computeDashboard } from "./portfolio.js";
 import { getProviderKey } from "./settings.js";
@@ -18,7 +19,10 @@ interface Target {
   symbol: string;
   kind: "stock" | "crypto";
   held: boolean;
+  origin: "detenu" | "suivi" | "pepite";
   weight: number | null;
+  /** Instrument détenu dont la correspondance crypto reste à trouver. */
+  instrumentId?: number;
   /** Symbole Twelve Data « SYM|MIC » ou identifiant CoinGecko. */
   source: { provider: "twelvedata" | "coingecko"; id: string } | null;
   reason: string | null;
@@ -55,8 +59,8 @@ async function targets(userId: number): Promise<Target[]> {
   const live = await sql<{ instrument_id: number }[]>`SELECT instrument_id FROM live_quotes WHERE quantity > 0`;
   const ids = [...new Set([...weights.keys(), ...live.map((l) => Number(l.instrument_id))])];
   const insts = ids.length
-    ? await sql<{ id: number; name: string | null; symbol: string | null; asset_class: string; price_provider: string | null; price_symbol: string | null; analysis_symbol: string | null }[]>`
-        SELECT id, name, symbol, asset_class, price_provider, price_symbol, analysis_symbol FROM instruments WHERE id IN ${sql(ids)}`
+    ? await sql<{ id: number; name: string | null; symbol: string | null; asset_class: string; price_provider: string | null; price_symbol: string | null; analysis_symbol: string | null; broker_ticker: string | null }[]>`
+        SELECT id, name, symbol, asset_class, price_provider, price_symbol, analysis_symbol, broker_ticker FROM instruments WHERE id IN ${sql(ids)}`
     : [];
 
   const out: Target[] = [];
@@ -66,7 +70,13 @@ async function targets(userId: number): Promise<Target[]> {
     const isCrypto = i.asset_class === "crypto";
     if (!isCrypto && !["stock", "etf", "fund"].includes(i.asset_class)) continue;
     const provider = isCrypto ? "coingecko" : "twelvedata";
-    const src = i.price_provider === provider && i.price_symbol ? { provider, id: i.price_symbol } as const : null;
+    let src: Target["source"] = i.price_provider === provider && i.price_symbol ? { provider, id: i.price_symbol } : null;
+    // Correspondance de secours : symbole d'analyse ou ticker américain du courtier.
+    if (!src && !isCrypto) {
+      const us = i.broker_ticker ? /^([A-Z0-9.]+)_US_EQ$/.exec(i.broker_ticker) : null;
+      if (i.analysis_symbol) src = { provider: "twelvedata", id: tdFromFinnhub(i.analysis_symbol) };
+      else if (us) src = { provider: "twelvedata", id: us[1]! };
+    }
     const symbol = i.symbol?.split("_")[0] ?? i.name ?? "?";
     out.push({
       key: `i:${id}`,
@@ -74,9 +84,15 @@ async function targets(userId: number): Promise<Target[]> {
       symbol,
       kind: isCrypto ? "crypto" : "stock",
       held: true,
+      origin: "detenu",
       weight: weights.get(id) ?? null,
+      instrumentId: id,
       source: src,
-      reason: src ? null : "Pas encore de correspondance de cours : lance la mise à jour des cours dans Mon portefeuille (clé Twelve Data ou CoinGecko).",
+      reason: src
+        ? null
+        : isCrypto
+          ? "Correspondance CoinGecko recherchée à la prochaine actualisation."
+          : "Pas de correspondance de cours trouvée : indique le symbole dans Mon portefeuille (clic sur la ligne) ou dans Analyse des actions.",
       score: scores.get(`i:${id}`) ?? (i.analysis_symbol ? scores.get(`s:${i.analysis_symbol}`) : undefined) ?? null,
     });
     if (src) seen.add(src.id.split("|")[0]!.toUpperCase());
@@ -92,14 +108,39 @@ async function targets(userId: number): Promise<Target[]> {
       symbol: w.symbol,
       kind: "stock",
       held: false,
+      origin: "suivi",
       weight: null,
       source: { provider: "twelvedata", id: td },
       reason: null,
       score: scores.get(`s:${w.symbol}`) ?? null,
     });
+    seen.add(td.split("|")[0]!.toUpperCase());
+  }
+
+  // Les meilleures pépites du marché (note d'au moins 60), pour repérer un point d'entrée éventuel.
+  const [pep] = await sql<{ data: { rows?: Array<{ ticker: string | null; name: string; result: { score: number | null } }> } }[]>`
+    SELECT data FROM market_cache WHERE key = 'pepites:v1'`;
+  for (const g of (pep?.data.rows ?? []).filter((r) => r.ticker && (r.result.score ?? 0) >= 60).slice(0, PEPITES_IN_OPP)) {
+    const t = g.ticker!.replace(/-/g, ".");
+    if (seen.has(t.toUpperCase())) continue;
+    seen.add(t.toUpperCase());
+    out.push({
+      key: `p:${t}`,
+      name: g.name,
+      symbol: t,
+      kind: "stock",
+      held: false,
+      origin: "pepite",
+      weight: null,
+      source: { provider: "twelvedata", id: t },
+      reason: null,
+      score: g.result.score,
+    });
   }
   return out;
 }
+
+const PEPITES_IN_OPP = 10;
 
 const cacheKey = (s: NonNullable<Target["source"]>) => `hist:${s.provider}:${s.id}`;
 
@@ -113,7 +154,18 @@ export async function refreshOpportunities(userId: number): Promise<string> {
   try {
     const tdKey = await getProviderKey(userId, "twelvedata");
     const cgKey = await getProviderKey(userId, "coingecko");
-    const list = (await targets(userId)).filter((t) => t.source);
+    const all = await targets(userId);
+    // Cryptos détenues sans correspondance : recherche CoinGecko, mémorisée (sert aussi aux cours du portefeuille).
+    for (const t of all.filter((x) => !x.source && x.kind === "crypto" && x.instrumentId)) {
+      try {
+        const found = await findCoinGeckoId(cgKey, t.symbol);
+        if (found) {
+          await sql`UPDATE instruments SET price_provider = 'coingecko', price_symbol = ${found.id} WHERE id = ${t.instrumentId!} AND price_provider IS NULL`;
+          t.source = { provider: "coingecko", id: found.id };
+        }
+      } catch { /* on réessaiera */ }
+    }
+    const list = all.filter((t) => t.source);
     const from = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
     let ok = 0;
     const errors: string[] = [];
@@ -151,8 +203,11 @@ export interface OpportunityRow {
   symbol: string;
   kind: "stock" | "crypto";
   held: boolean;
+  origin: Target["origin"];
   weight: number | null;
   score: number | null;
+  /** Cours récents pour le graphique (un point sur deux au maximum). */
+  chart: Close[];
   currency: string | null;
   source: string | null;
   fetchedAt: string | null;
@@ -174,12 +229,15 @@ export async function opportunitiesOverview(userId: number, horizonMonths: numbe
 
   let pending = 0;
   const rows: OpportunityRow[] = list.map((t) => {
-    const base = { key: t.key, name: t.name, symbol: t.symbol, kind: t.kind, held: t.held, weight: t.weight, score: t.score };
+    const base = { key: t.key, name: t.name, symbol: t.symbol, kind: t.kind, held: t.held, origin: t.origin, weight: t.weight, score: t.score, chart: [] as Close[] };
     if (!t.source) return { ...base, currency: null, source: null, fetchedAt: null, status: "no-source", reason: t.reason, result: null };
     const c = cache.get(cacheKey(t.source));
     if (!c || Date.now() - c.fetched_at.getTime() > TTL) pending++;
     if (!c) return { ...base, currency: null, source: null, fetchedAt: null, status: "pending", reason: null, result: null };
     const result = computeScenarios(c.data.closes, { horizonMonths, periodsPerYear: t.kind === "crypto" ? 365 : 252, score: t.score });
+    const closes = [...c.data.closes].sort((a, b) => a.day.localeCompare(b.day)).slice(-(t.kind === "crypto" ? 365 : 252));
+    const step = closes.length > 150 ? 2 : 1;
+    base.chart = closes.filter((_, i) => i % step === 0 || i === closes.length - 1);
     return {
       ...base,
       currency: c.data.currency,
@@ -198,6 +256,7 @@ export async function opportunitiesOverview(userId: number, horizonMonths: numbe
 
   return {
     hasTwelveDataKey: !!(await getProviderKey(userId, "twelvedata")),
+    lastRun: await lastJobRun("opportunites"),
     refreshing,
     lastRefresh,
     pending,
