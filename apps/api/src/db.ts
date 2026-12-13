@@ -7,6 +7,8 @@ import { config } from "./config.js";
 export const sql = postgres(config.databaseUrl, {
   max: 10,
   onnotice: () => {},
+  // Un champ absent d'une réponse de fournisseur devient NULL au lieu de faire échouer la requête.
+  transform: { undefined: null },
   types: {
     // NUMERIC → number (les montants restent bien en dessous de 2^53)
     numeric: { to: 1700, from: [1700], serialize: (x: number) => String(x), parse: (x: string) => Number(x) },
