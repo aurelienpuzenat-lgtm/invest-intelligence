@@ -30,6 +30,9 @@ services:
       MASTER_KEY: ${MASTER_KEY:-}
     volumes:
       - app-data:/data
+    # Permet à l'assistant IA de joindre Ollama installé sur le Mac (facultatif).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # Accessible uniquement depuis ton ordinateur (127.0.0.1), pas depuis le réseau.
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"

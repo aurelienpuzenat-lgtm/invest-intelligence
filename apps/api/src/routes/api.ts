@@ -22,6 +22,7 @@ import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
 import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
 import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
+import { chat, CLAUDE_MODELS, getAssistantConfig, GROQ_MODELS, ollamaModels, setAssistantConfig } from "../services/assistant.js";
 
 const PERIODS = ["1D", "7D", "1M", "3M", "6M", "1Y", "3Y", "ALL"] as const;
 
@@ -395,6 +396,63 @@ export async function apiRoutes(app: FastifyInstance) {
       return { message: await checkAlerts(uid(req)) };
     } catch (e) {
       return reply.code(500).send({ error: (e as Error).message });
+    }
+  });
+
+  // ---------- Assistant IA ----------
+  app.get("/api/assistant/config", async (req) => {
+    const keys = await providerKeyStatus(uid(req));
+    return {
+      config: await getAssistantConfig(uid(req)),
+      groqModels: GROQ_MODELS,
+      claudeModels: CLAUDE_MODELS,
+      keys: { groq: keys.groq !== null, anthropic: keys.anthropic !== null },
+    };
+  });
+
+  app.put("/api/assistant/config", async (req, reply) => {
+    const body = z
+      .object({
+        provider: z.enum(["groq", "ollama", "claude"]),
+        groqModel: z.enum(GROQ_MODELS as [string, ...string[]]),
+        ollamaModel: z.string().trim().min(1).max(100),
+        ollamaUrl: z.string().trim().url().max(200),
+        claudeModel: z.enum(Object.keys(CLAUDE_MODELS) as [string, ...string[]]),
+        share: z.object({ groq: z.boolean(), ollama: z.boolean(), claude: z.boolean() }),
+        includeAmounts: z.boolean(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message ?? "Réglages invalides" });
+    await setAssistantConfig(uid(req), body.data);
+    return { ok: true };
+  });
+
+  app.post("/api/assistant/chat", async (req, reply) => {
+    const body = z
+      .object({
+        messages: z
+          .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(4000) }))
+          .min(1)
+          .max(20),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Message invalide (4 000 caractères maximum)." });
+    const msgs = body.data.messages;
+    if (msgs[0]?.role !== "user" || msgs[msgs.length - 1]?.role !== "user")
+      return reply.code(400).send({ error: "La conversation doit commencer et finir par une question." });
+    try {
+      return await chat(uid(req), msgs);
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
+  });
+
+  app.get("/api/assistant/ollama-models", async (req) => {
+    const cfg = await getAssistantConfig(uid(req));
+    try {
+      return { ok: true, models: await ollamaModels(cfg.ollamaUrl) };
+    } catch (e) {
+      return { ok: false, models: [], error: (e as Error).message };
     }
   });
 

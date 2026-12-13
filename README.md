@@ -116,6 +116,16 @@ Levées de fonds annoncées par les startups, repérées automatiquement dans le
 
 Calendrier des introductions des 30 derniers jours et des 3 prochains mois (source : Finnhub, même clé gratuite que l'analyse des actions), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine.
 
+## Assistant IA
+
+Une conversation pour poser des questions sur ton portefeuille ou sur l'investissement. L'assistant informe et explique, il ne recommande jamais d'acheter ou de vendre, n'invente pas de chiffres (il cite la source et la date de ceux de l'application) et ne garantit aucun rendement. Trois IA au choix :
+
+- **Groq** (gratuit) : clé à créer sur console.groq.com/keys, à coller dans Paramètres.
+- **Ollama** (gratuit, privé) : modèle installé sur ton Mac (ollama.com/download, puis `ollama pull llama3.1:8b`). Rien ne quitte ton ordinateur.
+- **Claude** (payant, facultatif) : clé sur console.anthropic.com avec un crédit prépayé (5 $ minimum), distinct de l'abonnement claude.ai. Le coût de chaque réponse est affiché.
+
+Ton portefeuille n'est envoyé à une IA en ligne que si tu coches la case correspondante, et seulement en pourcentages sauf si tu choisis d'inclure les montants. La conversation reste dans ton navigateur.
+
 ## Limites connues
 
 - La lecture des API Trading 212 et Bitpanda suit leur documentation officielle mais n'a pas encore été testée avec de vrais comptes. Si quelque chose ne va pas, l'import CSV reste la référence.
@@ -129,7 +139,6 @@ Calendrier des introductions des 30 derniers jours et des 3 prochains mois (sour
 
 2. Suite : pépites, actions à éviter, notation sur 100.
 3. Pépites du marché, alertes par e-mail.
-4. Assistant IA (Groq gratuit par défaut).
 
 ## Développement
 

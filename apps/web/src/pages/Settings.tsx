@@ -5,10 +5,12 @@ import { fmtDateTime } from "../lib/format";
 
 interface SettingsResponse {
   profile: Profile;
-  providerKeys: Record<"twelvedata" | "coingecko" | "finnhub" | "groq", string | null>;
+  providerKeys: Record<ProviderId, string | null>;
 }
 
-const PROVIDERS: Array<{ id: "twelvedata" | "coingecko" | "finnhub" | "groq"; name: string; text: string; url: string; phase?: number }> = [
+type ProviderId = "twelvedata" | "coingecko" | "finnhub" | "groq" | "anthropic";
+
+const PROVIDERS: Array<{ id: ProviderId; name: string; text: string; url: string; badge?: string }> = [
   {
     id: "twelvedata",
     name: "Twelve Data",
@@ -30,9 +32,16 @@ const PROVIDERS: Array<{ id: "twelvedata" | "coingecko" | "finnhub" | "groq"; na
   {
     id: "groq",
     name: "Groq",
-    text: "IA gratuite pour les analyses de la phase 2. Seules des données publiques sur les entreprises y seront envoyées, jamais ton portefeuille.",
+    text: "IA gratuite pour l'Assistant IA. Ton portefeuille ne lui est envoyé que si tu l'autorises dans l'Assistant.",
     url: "https://console.groq.com/keys",
-    phase: 2,
+    badge: "Assistant IA",
+  },
+  {
+    id: "anthropic",
+    name: "Claude (Anthropic) — payant, facultatif",
+    text: "IA plus fiable pour l'Assistant IA. Payée à l'usage avec un crédit prépayé (à partir de 5 $), indépendant de l'abonnement claude.ai : quelques centimes par question avec Opus 5.5, environ un dixième de centime avec Haiku 5.5. Crée la clé dans « API Keys » après avoir ajouté du crédit dans « Billing ».",
+    url: "https://console.anthropic.com/settings/keys",
+    badge: "Assistant IA",
   },
 ];
 
@@ -129,7 +138,7 @@ function ProviderKeys({ keys }: { keys: SettingsResponse["providerKeys"] }) {
     await api(`/api/settings/provider-keys/${id}`, { method: "PUT", body: { key } });
     setValues((v) => ({ ...v, [id]: "" }));
     await qc.invalidateQueries({ queryKey: ["settings"] });
-    if (key && id !== "groq") {
+    if (key && id !== "groq" && id !== "anthropic") {
       await api("/api/prices/update", { body: {} });
       setMsg("Clé enregistrée. Récupération des cours lancée : avec l'offre gratuite, compte environ 8 secondes par titre.");
     } else setMsg("Enregistré.");
@@ -137,14 +146,14 @@ function ProviderKeys({ keys }: { keys: SettingsResponse["providerKeys"] }) {
 
   return (
     <div className="card">
-      <h2 className="text-sm font-medium">Sources de données gratuites</h2>
-      <p className="mt-1 text-xs text-muted">Les clés sont chiffrées sur ton ordinateur. Toutes ces offres sont réservées à un usage personnel.</p>
+      <h2 className="text-sm font-medium">Sources de données et IA</h2>
+      <p className="mt-1 text-xs text-muted">Les clés sont chiffrées sur ton ordinateur. Toutes sont gratuites sauf Claude, qui est facultatif. Offres réservées à un usage personnel.</p>
       <div className="mt-4 space-y-4">
         {PROVIDERS.map((p) => (
           <div key={p.id} className="grid gap-2 md:grid-cols-[1fr_minmax(0,22rem)] md:items-end">
             <div>
               <div className="text-sm font-medium">
-                {p.name} {p.phase && <span className="ml-1 rounded bg-bg px-1.5 py-0.5 text-[10px] text-muted">utilisé en phase {p.phase}</span>}
+                {p.name} {p.badge && <span className="ml-1 rounded bg-bg px-1.5 py-0.5 text-[10px] text-muted">{p.badge}</span>}
               </div>
               <div className="text-xs text-muted">{p.text} <a className="underline" href={p.url} target="_blank" rel="noreferrer">Obtenir une clé</a></div>
               <div className="text-xs">{keys[p.id] ? `Clé enregistrée : ${keys[p.id]}` : <span className="text-muted">Aucune clé</span>}</div>

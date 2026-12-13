@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@fastify/cookie": "11.1.5",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/static": "11.0.0",
@@ -20,5 +21,10 @@
     "postgres": "4.3.0",
     "zod": "4.6.7"
   },
-  "devDependencies": { "@types/node": "22.20.8", "tsx": "4.23.16", "typescript": "5.9.3", "vitest": "3.2.7" }
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
 }

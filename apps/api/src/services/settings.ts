@@ -22,7 +22,7 @@ export const DEFAULT_PROFILE: InvestorProfile = {
   maxSpeculativePct: 10,
 };
 
-export const PROVIDERS = ["twelvedata", "coingecko", "finnhub", "groq"] as const;
+export const PROVIDERS = ["twelvedata", "coingecko", "finnhub", "groq", "anthropic"] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
 
 export async function getSetting<T>(userId: number, key: string, fallback: T): Promise<T> {
