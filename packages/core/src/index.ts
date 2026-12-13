@@ -8,3 +8,4 @@ export * from "./portfolio/series.js";
 export * from "./portfolio/performance.js";
 export * from "./geo.js";
 export * from "./analysis/score.js";
+export * from "./analysis/flags.js";

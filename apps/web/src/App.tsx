@@ -10,12 +10,14 @@ import CryptoPage from "./pages/Crypto";
 import AlertsPage from "./pages/Alerts";
 import AnalysisPage from "./pages/Analysis";
 import IpoPage from "./pages/Ipo";
+import FlagsPage from "./pages/Flags";
 import UpcomingPage, { UPCOMING } from "./pages/Upcoming";
 
 const NAV = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/portefeuille", label: "Mon portefeuille" },
   { to: "/analyse", label: "Analyse des actions" },
+  { to: "/a-eviter", label: "Investissements à éviter" },
   { to: "/crypto", label: "Cryptomonnaies" },
   { to: "/ipo", label: "Futures IPO" },
   { to: "/alertes", label: "Alertes" },
@@ -84,6 +86,7 @@ export default function App() {
             <Route path="/analyse" element={<AnalysisPage />} />
             <Route path="/crypto" element={<CryptoPage />} />
             <Route path="/ipo" element={<IpoPage />} />
+            <Route path="/a-eviter" element={<FlagsPage />} />
             <Route path="/alertes" element={<AlertsPage />} />
             {UPCOMING.map((u) => (
               <Route key={u.slug} path={`/${u.slug}`} element={<UpcomingPage item={u} />} />

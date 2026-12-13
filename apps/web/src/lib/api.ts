@@ -167,3 +167,10 @@ export interface IpoRow {
 export interface IpoResponse {
   hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[];
 }
+
+export interface Flag { id: string; severity: "eleve" | "moyen"; title: string; detail: string; value: number; threshold: string; field: string }
+export interface FlagRow {
+  kind: "stock" | "crypto"; name: string; symbol: string | null; held: boolean; weight: number | null; flags: Flag[];
+  status: "ok" | "pending" | "no-data"; reason: string | null; source: string; fetchedAt: string | null;
+}
+export interface FlagsResponse { hasKey: boolean; refreshing: boolean; stocks: FlagRow[]; cryptos: FlagRow[]; cryptoError: string | null; pendingStocks: number }

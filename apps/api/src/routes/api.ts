@@ -14,6 +14,7 @@ import { DEFAULT_PROFILE, getSetting, PROVIDERS, providerKeyStatus, setProviderK
 import { syncAccount } from "../services/sync.js";
 import { cryptoOverview } from "../services/market.js";
 import { ipoCalendar } from "../services/ipo.js";
+import { flagsOverview } from "../services/flags.js";
 import { analysisDetail, analysisOverview, refreshAnalysis } from "../services/analysis.js";
 import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
@@ -277,6 +278,16 @@ export async function apiRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Symbole invalide" });
     await sql`UPDATE instruments SET analysis_symbol = ${body.data.symbol} WHERE id = ${Number((req.params as { id: string }).id)}`;
     return { ok: true };
+  });
+
+  // ---------- Signaux d'alerte (investissements à éviter) ----------
+  app.get("/api/flags", async (req) => {
+    const o = await flagsOverview(uid(req));
+    if (o.hasKey && !o.refreshing && o.pendingStocks > 0) {
+      void runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid(req)) }));
+      o.refreshing = true;
+    }
+    return o;
   });
 
   // ---------- Calendrier des introductions en Bourse ----------

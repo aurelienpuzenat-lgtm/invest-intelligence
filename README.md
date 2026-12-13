@@ -100,6 +100,10 @@ Pour chaque action détenue et chaque entreprise de ta liste de suivi : une note
 
 Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et colle la clé dans **Paramètres › Fournisseurs de données › Finnhub**. L'offre gratuite couvre surtout les entreprises américaines ; pour d'autres, certaines données peuvent manquer, et l'application l'indique.
 
+## Investissements à éviter (signaux d'alerte)
+
+Constats chiffrés sur tes actions, ta liste de suivi et tes cryptos détenues : pertes, chiffre d'affaires en baisse, dette élevée, trésorerie tendue, dividende supérieur au bénéfice, forte baisse du cours, forte volatilité ; pour les cryptos, écart au record, faible liquidité, chute récente, absence de plafond d'émission. Chaque signal affiche la valeur, le seuil, la source et la date. Ce n'est pas une recommandation de vente : c'est un point à vérifier.
+
 ## Futures introductions en Bourse
 
 Calendrier des introductions des 30 derniers jours et des 3 prochains mois (source : Finnhub, même clé gratuite que l'analyse des actions), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine.

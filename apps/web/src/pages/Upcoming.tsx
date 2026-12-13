@@ -4,7 +4,6 @@ export const UPCOMING: UpcomingItem[] = [
   { slug: "pepites", title: "Pépites du marché", phase: 2, text: "Détection des petites et moyennes capitalisations prometteuses, notées sur 100 à partir des publications officielles (SEC, AMF)." },
   { slug: "startups", title: "Startups prometteuses", phase: 3, text: "Suivi des startups non cotées et des levées de fonds, avec l'accessibilité réelle aux particuliers." },
   { slug: "opportunites", title: "Opportunités du moment", phase: 2, text: "Scénarios optimiste, central et pessimiste, zones de prix à surveiller et conditions d'invalidation." },
-  { slug: "a-eviter", title: "Investissements à éviter", phase: 2, text: "Signaux d'alerte factuels et sourcés : dette, trésorerie, résultats qui se dégradent." },
   { slug: "actualites", title: "Actualités et tendances", phase: 3, text: "Veille d'actualités (RSS, GDELT) et thèmes émergents." },
   { slug: "assistant", title: "Assistant IA", phase: 4, text: "Questions sur ton portefeuille. Gratuit via Groq (données publiques) ou modèle local pour tes données privées." },
 ];
