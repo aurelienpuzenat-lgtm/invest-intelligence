@@ -28,12 +28,18 @@ async function probe(c: T212Creds) {
  * Teste la clé : compte réel puis compte démo, et aussi clé/secret inversés (erreur de copie fréquente).
  * Renvoie les identifiants qui fonctionnent, ou une erreur expliquant quoi vérifier.
  */
-export async function t212Detect(key: string, secret: string | null): Promise<T212Creds> {
+export async function t212Detect(rawKey: string, rawSecret: string | null): Promise<T212Creds> {
+  // Les clés ne contiennent jamais d'espace : on retire espaces, retours à la ligne et caractères invisibles collés par erreur.
+  const clean = (v: string) => v.replace(/[\s\u200B-\u200D\uFEFF\u00A0]/g, "");
+  const key = clean(rawKey);
+  const secret = rawSecret ? clean(rawSecret) || null : null;
   const tries: T212Creds[] = [
     { key, secret, env: "live" },
     { key, secret, env: "demo" },
   ];
   if (secret) tries.push({ key: secret, secret: key, env: "live" }, { key: secret, secret: key, env: "demo" });
+  // Ancien format (clé seule dans l'en-tête Authorization), au cas où une ancienne clé est utilisée.
+  if (secret) tries.push({ key, secret: null, env: "live" });
   let last: unknown = null;
   const statuses = new Set<number>();
   const details: string[] = [];
@@ -45,7 +51,7 @@ export async function t212Detect(key: string, secret: string | null): Promise<T2
       last = e;
       if (e instanceof ProviderError && e.status) {
         statuses.add(e.status);
-        details.push(`${c.env === "live" ? "réel" : "démo"}${c.key === key ? "" : " (clé/secret inversés)"} : HTTP ${e.status}`);
+        details.push(`${c.env === "live" ? "réel" : "démo"}${!c.secret ? " (ancien format)" : c.key === key ? "" : " (clé/secret inversés)"} : HTTP ${e.status}`);
         if (e.status === 429) break;
       } else break; // réseau : inutile d'insister
     }
@@ -54,7 +60,7 @@ export async function t212Detect(key: string, secret: string | null): Promise<T2
   if (statuses.has(403) || statuses.has(401)) {
     throw new ProviderError(
       "Trading 212",
-      `clé refusée [${details.join(" ; ")}]. Vérifie : 1) que tu as copié la clé ET le secret affichés à la création ` +
+      `clé refusée [${details.join(" ; ")}]. Solution la plus fréquente : dans Trading 212, supprime TOUTES tes clés API existantes, puis crée-en une seule nouvelle. Vérifie aussi : 1) que tu as copié la clé ET le secret affichés à la création ` +
         "(le secret n'est montré qu'une fois, sinon recrée une clé) ; 2) que la clé a les permissions « Account data » et « Portfolio » ; " +
         "3) qu'aucune restriction d'adresse IP n'est activée sur la clé ; 4) qu'elle a été créée depuis ton compte Invest ou ISA (pas CFD).",
       [...statuses].includes(403) ? 403 : 401,
