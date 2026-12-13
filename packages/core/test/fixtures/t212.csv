@@ -1,0 +1,9 @@
+Action,Time,ISIN,Ticker,Name,Notes,ID,No. of shares,Price / share,Currency (Price / share),Exchange rate,Total,Currency (Total),Withholding tax,Currency (Withholding tax),Currency conversion fee,Currency (Currency conversion fee)
+Deposit,2024-01-02 09:00:00,,,,,DEP1,,,,,1000.00,EUR,,,,
+Market buy,2024-01-03 15:30:10,US0378331005,AAPL,Apple,,EOF100,2,185.00,USD,1.10,337.15,EUR,,,0.51,EUR
+Limit buy,2024-01-10 10:00:00,IE00B3XXRP09,VUSA,Vanguard S&P 500 UCITS ETF,,EOF101,5,80.00,EUR,1.00,400.00,EUR,,,,
+Currency conversion,2024-01-11 10:00:00,,,,,CC1,,,,,10.00,EUR,,,,
+Dividend (Dividend),2024-02-15 08:00:00,US0378331005,AAPL,Apple,,,2,0.24,USD,1.08,0.38,EUR,0.07,USD,,
+Market sell,2024-03-01 15:00:00,US0378331005,AAPL,Apple,,EOF102,1,190.00,USD,1.08,175.93,EUR,,,0.26,EUR
+Interest on cash,2024-03-02 00:00:00,,,,,INT1,,,,,1.25,EUR,,,,
+Stock split open,2024-03-03 00:00:00,US0378331005,AAPL,Apple,,,1,,,,0,EUR,,,,
