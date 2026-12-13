@@ -1,7 +1,6 @@
 export interface UpcomingItem { slug: string; title: string; phase: number; text: string }
 
 export const UPCOMING: UpcomingItem[] = [
-  { slug: "opportunites", title: "Opportunités du moment", phase: 2, text: "Scénarios optimiste, central et pessimiste, zones de prix à surveiller et conditions d'invalidation." },
 ];
 
 export default function UpcomingPage({ item }: { item: UpcomingItem }) {

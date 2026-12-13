@@ -8,6 +8,7 @@ import { checkAlerts } from "../services/alerts.js";
 import { refreshAnalysis } from "../services/analysis.js";
 import { getProviderKey } from "../services/settings.js";
 import { refreshPepites } from "../services/pepites.js";
+import { refreshOpportunities } from "../services/opportunities.js";
 
 /**
  * Tâches automatiques (heure de Paris) :
@@ -48,6 +49,12 @@ export function startScheduler() {
   new Cron("0 6 * * *", { timezone: tz, protect: true }, async () => {
     const uid = await firstUserId();
     if (uid && (await getProviderKey(uid, "finnhub"))) await runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid) }));
+  });
+
+  // Historique des cours pour les Opportunités du moment : chaque jour à 7 h 30 (après les cours du matin).
+  new Cron("30 7 * * *", { timezone: tz, protect: true }, async () => {
+    const uid = await firstUserId();
+    if (uid) await runJob("opportunites", async () => ({ result: null, message: await refreshOpportunities(uid) }));
   });
 
   // Pépites du marché (comptes annuels SEC) : chaque dimanche à 5 h.

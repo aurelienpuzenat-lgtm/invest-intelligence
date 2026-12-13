@@ -104,6 +104,10 @@ Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et c
 
 Des petites et moyennes entreprises cotées aux États-Unis repérées dans leurs comptes annuels officiels (SEC EDGAR, gratuit, sans clé) : chiffre d'affaires entre 20 M$ et 2 Md$, en hausse d'au moins 10 % sur un an. Chacune reçoit une note sur 100 (croissance 35, marge nette 25, trésorerie générée par l'activité 25, fonds propres 15), avec le lien vers le rapport officiel. Avec la clé Finnhub, la capitalisation boursière est vérifiée et les entreprises de plus de 10 Md$ sont écartées. Analyse chaque dimanche à 5 h, ou à la demande. Ce sont des pistes à étudier, pas des recommandations.
 
+## Opportunités du moment
+
+Pour chaque action, ETF ou crypto détenu et chaque titre de la liste de suivi : trois scénarios de prix à 1, 3, 6 ou 12 mois (central = cours actuel ; optimiste et pessimiste = fourchette où le cours serait resté 8 fois sur 10 si les variations ressemblaient à celles de l'année passée), les zones de prix à surveiller (plus hauts et plus bas, moyennes 50 et 200 séances) et la condition qui invaliderait chaque scénario. Des signaux factuels (repli sur un titre bien noté, tendance, forte volatilité) mettent certains titres en avant. Cours : Twelve Data et CoinGecko (clés gratuites déjà utilisées), mis à jour chaque matin. Ce ne sont pas des prévisions.
+
 ## Investissements à éviter (signaux d'alerte)
 
 Constats chiffrés sur tes actions, ta liste de suivi et tes cryptos détenues : pertes, chiffre d'affaires en baisse, dette élevée, trésorerie tendue, dividende supérieur au bénéfice, forte baisse du cours, forte volatilité ; pour les cryptos, écart au record, faible liquidité, chute récente, absence de plafond d'émission. Chaque signal affiche la valeur, le seuil, la source et la date. Ce n'est pas une recommandation de vente : c'est un point à vérifier.

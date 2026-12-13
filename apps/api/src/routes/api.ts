@@ -22,6 +22,7 @@ import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
 import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
 import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
+import { opportunitiesOverview, refreshOpportunities } from "../services/opportunities.js";
 import { pepitesOverview, refreshPepites, setSecContact } from "../services/pepites.js";
 import { chat, CLAUDE_MODELS, getAssistantConfig, GROQ_MODELS, ollamaModels, setAssistantConfig } from "../services/assistant.js";
 
@@ -398,6 +399,26 @@ export async function apiRoutes(app: FastifyInstance) {
     } catch (e) {
       return reply.code(500).send({ error: (e as Error).message });
     }
+  });
+
+  // ---------- Opportunités du moment ----------
+  const startOpp = (userId: number) => {
+    void runJob("opportunites", async () => ({ result: null, message: await refreshOpportunities(userId) }));
+  };
+  app.get("/api/opportunities", async (req) => {
+    const h = Number((req.query as { h?: string }).h ?? 3);
+    const horizon = [1, 3, 6, 12].includes(h) ? h : 3;
+    const o = await opportunitiesOverview(uid(req), horizon);
+    const recent = o.lastRefresh && Date.now() - Date.parse(o.lastRefresh.at) < 30 * 60_000;
+    if (o.pending > 0 && !o.refreshing && !recent) {
+      startOpp(uid(req));
+      return { ...o, refreshing: true };
+    }
+    return o;
+  });
+  app.post("/api/opportunities/refresh", async (req) => {
+    startOpp(uid(req));
+    return { ok: true };
   });
 
   // ---------- Pépites du marché ----------
