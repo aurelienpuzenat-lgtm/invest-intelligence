@@ -28,11 +28,11 @@ export async function buildServer() {
     await app.register(fastifyStatic, {
       root: config.webDist,
       wildcard: false,
-      // index.html jamais mis en cache : une mise à jour est visible dès le rechargement de la page.
-      setHeaders: (res, path) => {
-        if (path.endsWith(".html")) res.setHeader("cache-control", "no-cache");
-        else if (path.includes("/assets/")) res.setHeader("cache-control", "public, max-age=31536000, immutable");
-      },
+    });
+    // index.html jamais mis en cache : une mise à jour est visible dès le rechargement de la page.
+    app.addHook("onSend", async (_req, reply, payload) => {
+      if (String(reply.getHeader("content-type") ?? "").startsWith("text/html")) reply.header("cache-control", "no-cache");
+      return payload;
     });
     // Application monopage : toute route non-API renvoie index.html.
     app.setNotFoundHandler((req, reply) => {
