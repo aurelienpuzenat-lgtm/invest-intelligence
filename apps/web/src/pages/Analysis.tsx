@@ -248,8 +248,8 @@ function DetailPanel({ row, onClose }: { row: AnalysisRow; onClose: () => void }
                       <div>{c.label}</div>
                       <div className="text-xs text-muted">{c.group} · {c.rule}</div>
                     </td>
-                    <td className="text-right tabular-nums">{c.value === null ? <span className="text-muted">non publié</span> : `${fr(c.value, 2)}${c.unit === "%" ? " %" : ""}`}</td>
-                    <td className="text-right tabular-nums">{c.score === null ? <span className="text-muted">exclu</span> : `${fr(c.score * c.weight)} / ${fr(c.weight)}`}</td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{c.value === null ? <span className="text-muted">non publié</span> : `${fr(c.value, 2)}${c.unit === "%" ? " %" : ""}`}</td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{c.score === null ? <span className="text-muted">exclu</span> : `${fr(c.score * c.weight)} / ${fr(c.weight)}`}</td>
                   </tr>
                 ))}
               </tbody>
