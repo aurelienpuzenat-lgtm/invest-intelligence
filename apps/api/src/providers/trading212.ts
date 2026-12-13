@@ -3,14 +3,61 @@ import { sql } from "../db.js";
 import { saveImport, upsertInstrument, type ImportSummary } from "../services/importer.js";
 import { getJson, ProviderError, sleep } from "./http.js";
 
-const BASE = "https://live.trading212.com/api/v0";
+export type T212Env = "live" | "demo";
 
-function auth(key: string, secret: string) {
-  return { Authorization: `Basic ${Buffer.from(`${key}:${secret}`).toString("base64")}` };
+/** Identifiants Trading 212 : clé + secret (format actuel) ou clé seule (anciennes clés). */
+export interface T212Creds {
+  key: string;
+  secret: string | null;
+  env: T212Env;
 }
 
-export async function t212Summary(key: string, secret: string) {
-  return getJson<{ currency?: string; totalValue?: number; id?: number }>("Trading 212", `${BASE}/equity/account/summary`, auth(key, secret));
+const baseOf = (env: T212Env) => `https://${env}.trading212.com/api/v0`;
+
+function auth(c: T212Creds): Record<string, string> {
+  if (!c.secret) return { Authorization: c.key };
+  return { Authorization: `Basic ${Buffer.from(`${c.key}:${c.secret}`).toString("base64")}` };
+}
+
+async function summary(c: T212Creds) {
+  return getJson<{ currency?: string; totalValue?: number; id?: number }>("Trading 212", `${baseOf(c.env)}/equity/account/summary`, auth(c));
+}
+
+/**
+ * Teste la clé : compte réel puis compte démo, et aussi clé/secret inversés (erreur de copie fréquente).
+ * Renvoie les identifiants qui fonctionnent, ou une erreur expliquant quoi vérifier.
+ */
+export async function t212Detect(key: string, secret: string | null): Promise<T212Creds> {
+  const tries: T212Creds[] = [
+    { key, secret, env: "live" },
+    { key, secret, env: "demo" },
+  ];
+  if (secret) tries.push({ key: secret, secret: key, env: "live" }, { key: secret, secret: key, env: "demo" });
+  let last: unknown = null;
+  const statuses = new Set<number>();
+  for (const c of tries) {
+    try {
+      await summary(c);
+      return c;
+    } catch (e) {
+      last = e;
+      if (e instanceof ProviderError && e.status) {
+        statuses.add(e.status);
+        if (e.status === 429) break;
+      } else break; // réseau : inutile d'insister
+    }
+    await sleep(1_100); // limite Trading 212 : 1 requête / seconde environ
+  }
+  if (statuses.has(403) || statuses.has(401)) {
+    throw new ProviderError(
+      "Trading 212",
+      "clé refusée (compte réel et démo testés). Vérifie : 1) que tu as copié la clé ET le secret affichés à la création " +
+        "(le secret n'est montré qu'une fois, sinon recrée une clé) ; 2) que la clé a la permission « Account data » ; " +
+        "3) qu'aucune restriction d'adresse IP n'est activée sur la clé ; 4) qu'elle a été créée depuis ton compte Invest ou ISA (pas CFD).",
+      [...statuses].includes(403) ? 403 : 401,
+    );
+  }
+  throw last instanceof Error ? last : new Error(String(last));
 }
 
 interface T212Position {
@@ -24,8 +71,8 @@ interface T212Position {
 }
 
 /** Positions en direct : met à jour les derniers cours fournis par Trading 212. */
-export async function syncT212Positions(key: string, secret: string): Promise<number> {
-  const positions = await getJson<T212Position[]>("Trading 212", `${BASE}/equity/positions`, auth(key, secret));
+export async function syncT212Positions(c: T212Creds): Promise<number> {
+  const positions = await getJson<T212Position[]>("Trading 212", `${baseOf(c.env)}/equity/positions`, auth(c));
   const now = new Date();
   let n = 0;
   for (const p of positions) {
@@ -58,9 +105,9 @@ export async function syncT212Positions(key: string, secret: string): Promise<nu
  * Historique complet : on demande à Trading 212 un export CSV (endpoint officiel),
  * puis on l'importe avec le même analyseur que l'import manuel.
  */
-export async function syncT212History(accountId: number, key: string, secret: string, from: Date): Promise<ImportSummary> {
-  const headers = { ...auth(key, secret), "content-type": "application/json" };
-  const res = await fetch(`${BASE}/equity/history/exports`, {
+export async function syncT212History(accountId: number, c: T212Creds, from: Date): Promise<ImportSummary> {
+  const headers = { ...auth(c), "content-type": "application/json" };
+  const res = await fetch(`${baseOf(c.env)}/equity/history/exports`, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -76,7 +123,7 @@ export async function syncT212History(accountId: number, key: string, secret: st
 
   for (let attempt = 0; attempt < 20; attempt++) {
     await sleep(30_000);
-    const reports = await getJson<Array<{ reportId: number; status: string; downloadLink?: string }>>("Trading 212", `${BASE}/equity/history/exports`, auth(key, secret));
+    const reports = await getJson<Array<{ reportId: number; status: string; downloadLink?: string }>>("Trading 212", `${baseOf(c.env)}/equity/history/exports`, auth(c));
     const r = reports.find((x) => x.reportId === reportId);
     if (!r) continue;
     if (r.status === "Failed" || r.status === "Canceled") throw new ProviderError("Trading 212", `export ${r.status}`);

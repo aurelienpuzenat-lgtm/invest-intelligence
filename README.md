@@ -64,7 +64,7 @@ Dans l'application : Portefeuille > crée un compte > « Importer un CSV ». Un 
 
 Ne donne **jamais** ton mot de passe de courtier. Utilise une clé API en lecture seule :
 
-- **Trading 212** : Paramètres > API (Beta) > Générer une clé. Coche uniquement les permissions de lecture (compte, portefeuille, historique). Ne coche aucune permission d'ordres. Copie la clé et le secret.
+- **Trading 212** : depuis ton compte Invest ou ISA (l'API n'existe pas pour les CFD), Paramètres > API (Beta) > Générer une clé. Coche uniquement **Account data**, **Portfolio** et toutes les cases **History**. Ne coche jamais « Orders - Execute » ni « Pies - Write ». Laisse la restriction d'adresse IP vide. Copie la clé **et** le secret (le secret n'est affiché qu'une fois). Compte réel ou démo : détecté automatiquement.
 - **Bitpanda** : Paramètres > Clé API > Nouvelle clé. Coche uniquement **Balance** et **Trading** (lecture seule ; « Trading » sert à lire le nom des actifs). Ne coche jamais « Trading-write », « Earn-write » ni « Card-write ».
 
 Les clés sont chiffrées (AES-256-GCM) avant d'être enregistrées.

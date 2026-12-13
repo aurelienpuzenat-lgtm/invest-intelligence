@@ -151,13 +151,14 @@ function AccountCard({ account }: { account: Account }) {
 
   const saveKey = () =>
     run(async () => {
-      await api(`/api/accounts/${account.id}/api-key`, { method: "PUT", body: { apiKey: key, apiSecret: secret || undefined } });
+      const saved = await api<{ env?: string | null }>(`/api/accounts/${account.id}/api-key`, { method: "PUT", body: { apiKey: key, apiSecret: secret || undefined } });
+      const envNote = saved.env === "demo" ? " (compte DÉMO détecté)" : "";
       setKey("");
       setSecret("");
       setShowKey(false);
       try {
         const r = await api<{ message: string }>(`/api/accounts/${account.id}/sync`, { body: {} });
-        return `Clé enregistrée et testée. ${r.message}`;
+        return `Clé enregistrée et testée${envNote}. ${r.message}`;
       } catch (e) {
         throw new Error(`Clé enregistrée, mais la première actualisation a échoué : ${(e as Error).message}`);
       } finally {
@@ -201,7 +202,7 @@ function AccountCard({ account }: { account: Account }) {
         <div className="mt-3 space-y-2 rounded-lg border border-line p-3">
           <p className="text-xs text-muted">
             {account.platform === "trading212"
-              ? "Dans l'app Trading 212 : Paramètres › API (bêta) › Générer une clé. N'active que les permissions de lecture (compte, historique, portefeuille), jamais « passer des ordres »."
+              ? "Dans Trading 212, depuis ton compte Invest ou ISA : Paramètres › API (bêta) › Générer une clé. Coche uniquement « Account data », « Portfolio » et toutes les cases « History ». Ne coche jamais « Orders - Execute » ni « Pies - Write ». Laisse la restriction d'adresse IP vide. Copie la clé ET le secret : le secret n'est affiché qu'une seule fois. Compte réel ou démo : détecté automatiquement."
               : "Dans Bitpanda : Profil › Paramètres › Clé API. Coche uniquement « Balance » et « Trading » (lecture seule), plus « Transaction » si tu veux. Ne coche jamais « Trading-write », « Earn-write » ni « Card-write »."}
           </p>
           <input className="input" placeholder="Clé API" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />

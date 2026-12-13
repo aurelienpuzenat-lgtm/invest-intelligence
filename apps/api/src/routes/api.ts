@@ -5,7 +5,7 @@ import { requireUser } from "../auth.js";
 import { encryptSecret, maskSecret, decryptSecret } from "../crypto.js";
 import { sql } from "../db.js";
 import { bitpandaCheck } from "../providers/bitpanda.js";
-import { t212Summary } from "../providers/trading212.js";
+import { t212Detect } from "../providers/trading212.js";
 import { saveImport } from "../services/importer.js";
 import { runJob } from "../services/jobs.js";
 import { computeDashboard, computeHistory } from "../services/portfolio.js";
@@ -59,22 +59,27 @@ export async function apiRoutes(app: FastifyInstance) {
     const [acc] = await sql<{ platform: string }[]>`SELECT platform FROM accounts WHERE id = ${id} AND user_id = ${uid(req)}`;
     if (!acc) return reply.code(404).send({ error: "Compte introuvable" });
     if (body.data.apiKey === null) {
-      await sql`UPDATE accounts SET api_key_enc = NULL, api_secret_enc = NULL WHERE id = ${id}`;
+      await sql`UPDATE accounts SET api_key_enc = NULL, api_secret_enc = NULL, api_env = NULL WHERE id = ${id}`;
       return { ok: true };
     }
+    let apiKey = body.data.apiKey;
+    let apiSecret = body.data.apiSecret || null;
+    let env: string | null = null;
     try {
       if (acc.platform === "trading212") {
-        if (!body.data.apiSecret) return reply.code(400).send({ error: "Trading 212 demande la clé ET le secret API" });
-        await t212Summary(body.data.apiKey, body.data.apiSecret);
+        const c = await t212Detect(apiKey, apiSecret);
+        apiKey = c.key;
+        apiSecret = c.secret;
+        env = c.env;
       } else {
-        await bitpandaCheck(body.data.apiKey);
+        await bitpandaCheck(apiKey);
       }
     } catch (e) {
       return reply.code(400).send({ error: `Test de connexion échoué : ${(e as Error).message}` });
     }
-    await sql`UPDATE accounts SET api_key_enc = ${encryptSecret(body.data.apiKey)},
-      api_secret_enc = ${body.data.apiSecret ? encryptSecret(body.data.apiSecret) : null} WHERE id = ${id}`;
-    return { ok: true };
+    await sql`UPDATE accounts SET api_key_enc = ${encryptSecret(apiKey)},
+      api_secret_enc = ${apiSecret ? encryptSecret(apiSecret) : null}, api_env = ${env} WHERE id = ${id}`;
+    return { ok: true, env };
   });
 
   app.post("/api/accounts/:id/sync", async (req, reply) => {
