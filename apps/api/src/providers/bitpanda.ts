@@ -1,7 +1,7 @@
 import type { AssetClass } from "@ii/core";
 import { sql } from "../db.js";
 import { upsertInstrument } from "../services/importer.js";
-import { getJson } from "./http.js";
+import { getJson, ProviderError } from "./http.js";
 
 const BASE = "https://api.public.bitpanda.com/v1";
 
@@ -21,8 +21,45 @@ function classOf(a: BpAsset): AssetClass | "fiat" {
   return "other";
 }
 
+/**
+ * Vérifie la clé : portefeuille (permission « balance ») et liste des actifs (permission « trading »,
+ * en lecture seule, nécessaire pour connaître le nom de chaque actif).
+ */
 export async function bitpandaCheck(key: string) {
-  return getJson<unknown>("Bitpanda", `${BASE}/portfolio`, { "x-api-key": key });
+  const headers = { "x-api-key": key };
+  try {
+    await getJson<unknown>("Bitpanda", `${BASE}/portfolio`, headers);
+  } catch (e) {
+    if (e instanceof ProviderError && e.status === 401)
+      throw new ProviderError("Bitpanda", "clé refusée. Vérifie qu'elle a bien la permission « Balance » (lecture) et qu'elle a été copiée en entier.", 401);
+    throw e;
+  }
+  try {
+    await getJson<unknown>("Bitpanda", `${BASE}/assets?page_size=1`, headers);
+  } catch (e) {
+    if (e instanceof ProviderError && e.status === 401)
+      throw new ProviderError("Bitpanda", "il manque la permission « Trading » (lecture seule, sert à lire le nom des actifs). Crée une clé avec « Balance » et « Trading », sans « Trading-write ».", 401);
+    throw e;
+  }
+}
+
+/** Détails des actifs, par petits lots ; en cas de refus d'un lot, un appel par actif. */
+async function fetchAssets(ids: string[], headers: Record<string, string>): Promise<BpAsset[]> {
+  const out: BpAsset[] = [];
+  for (let i = 0; i < ids.length; i += 20) {
+    const chunk = ids.slice(i, i + 20);
+    try {
+      const r = await getJson<{ data: BpAsset[] }>("Bitpanda", `${BASE}/assets?id=${chunk.join(",")}&page_size=${chunk.length}`, headers);
+      out.push(...r.data);
+    } catch (e) {
+      if (!(e instanceof ProviderError) || e.status !== 400) throw e;
+      for (const id of chunk) {
+        const r = await getJson<{ data: BpAsset[] }>("Bitpanda", `${BASE}/assets?id=${id}`, headers);
+        out.push(...r.data);
+      }
+    }
+  }
+  return out;
 }
 
 /** Positions en direct (clé en lecture seule) : met à jour la valeur de chaque actif en EUR. */
@@ -31,9 +68,8 @@ export async function syncBitpandaPositions(key: string): Promise<number> {
   const { data } = await getJson<{ data: BpPosition[] }>("Bitpanda", `${BASE}/portfolio`, headers);
   const held = data.filter((p) => Number(p.balance.value) > 0);
   if (held.length === 0) return 0;
-  const ids = held.map((p) => p.asset_id).join(",");
-  const assets = await getJson<{ data: BpAsset[] }>("Bitpanda", `${BASE}/assets?id=${encodeURIComponent(ids)}&page_size=200`, headers);
-  const byId = new Map(assets.data.map((a) => [a.id, a]));
+  const assets = await fetchAssets([...new Set(held.map((p) => p.asset_id))], headers);
+  const byId = new Map(assets.map((a) => [a.id, a]));
   const now = new Date();
   let n = 0;
   for (const p of held) {

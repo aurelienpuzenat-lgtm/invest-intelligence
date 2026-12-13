@@ -155,9 +155,14 @@ function AccountCard({ account }: { account: Account }) {
       setKey("");
       setSecret("");
       setShowKey(false);
-      const r = await api<{ message: string }>(`/api/accounts/${account.id}/sync`, { body: {} });
-      await refresh();
-      return `Clé enregistrée et testée. ${r.message}`;
+      try {
+        const r = await api<{ message: string }>(`/api/accounts/${account.id}/sync`, { body: {} });
+        return `Clé enregistrée et testée. ${r.message}`;
+      } catch (e) {
+        throw new Error(`Clé enregistrée, mais la première actualisation a échoué : ${(e as Error).message}`);
+      } finally {
+        await refresh();
+      }
     });
 
   return (
@@ -197,7 +202,7 @@ function AccountCard({ account }: { account: Account }) {
           <p className="text-xs text-muted">
             {account.platform === "trading212"
               ? "Dans l'app Trading 212 : Paramètres › API (bêta) › Générer une clé. N'active que les permissions de lecture (compte, historique, portefeuille), jamais « passer des ordres »."
-              : "Dans Bitpanda : Profil › Paramètres › Clé API. Ne coche que les permissions de lecture (balance, transaction)."}
+              : "Dans Bitpanda : Profil › Paramètres › Clé API. Coche uniquement « Balance » et « Trading » (lecture seule), plus « Transaction » si tu veux. Ne coche jamais « Trading-write », « Earn-write » ni « Card-write »."}
           </p>
           <input className="input" placeholder="Clé API" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
           {account.platform === "trading212" && <input className="input" placeholder="Secret API" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />}
