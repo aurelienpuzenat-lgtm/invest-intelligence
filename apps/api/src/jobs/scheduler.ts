@@ -1,0 +1,37 @@
+import { Cron } from "croner";
+import { sql } from "../db.js";
+import { runJob } from "../services/jobs.js";
+import { updatePrices } from "../services/prices.js";
+import { firstUserId } from "../services/settings.js";
+import { syncAccount } from "../services/sync.js";
+
+/**
+ * Tâches automatiques (heure de Paris) :
+ * - positions des courtiers toutes les 30 minutes (clés en lecture seule) ;
+ * - cours de clôture et taux de change chaque soir à 23 h, puis à 7 h en rattrapage ;
+ * - historique Trading 212 chaque nuit à 3 h.
+ */
+export function startScheduler() {
+  const tz = "Europe/Paris";
+  const accountsWithKey = () => sql<{ id: number }[]>`SELECT id FROM accounts WHERE api_key_enc IS NOT NULL`;
+
+  new Cron("*/30 * * * *", { timezone: tz, protect: true }, async () => {
+    for (const a of await accountsWithKey()) await runJob(`sync-${a.id}`, async () => ({ result: null, message: await syncAccount(a.id) }));
+  });
+
+  const prices = async () => {
+    const uid = await firstUserId();
+    if (uid) await runJob("prices", async () => ({ result: null, message: await updatePrices(uid) }));
+  };
+  new Cron("0 23 * * *", { timezone: tz, protect: true }, prices);
+  new Cron("0 7 * * *", { timezone: tz, protect: true }, prices);
+
+  new Cron("0 3 * * *", { timezone: tz, protect: true }, async () => {
+    const rows = await sql<{ id: number }[]>`SELECT id FROM accounts WHERE api_key_enc IS NOT NULL AND platform = 'trading212'`;
+    for (const a of rows) await runJob(`sync-history-${a.id}`, async () => ({ result: null, message: await syncAccount(a.id, { history: true }) }));
+  });
+
+  // Rattrapage au démarrage (ordinateur éteint la veille).
+  setTimeout(() => void prices(), 15_000);
+  console.log("[jobs] tâches planifiées démarrées");
+}

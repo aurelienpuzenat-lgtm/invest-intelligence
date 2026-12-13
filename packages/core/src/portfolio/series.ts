@@ -68,6 +68,8 @@ export interface SeriesResult {
   ledger: LedgerState;
   /** Instruments valorisés sans aucun cours de marché. */
   missingPrices: string[];
+  /** Prix unitaire (EUR) utilisé pour le dernier jour, par instrument détenu. */
+  lastPrices: Map<string, { price: number; estimated: boolean }>;
 }
 
 /**
@@ -80,7 +82,8 @@ export function buildDailySeries(txs: LedgerTx[], prices: PriceBook, toDay: stri
   const points: SeriesPoint[] = [];
   const fallback = new PriceBook();
   const missing = new Set<string>();
-  if (sorted.length === 0) return { points, ledger, missingPrices: [] };
+  let lastPrices = new Map<string, { price: number; estimated: boolean }>();
+  if (sorted.length === 0) return { points, ledger, missingPrices: [], lastPrices: new Map() };
 
   let day = isoDay(sorted[0]!.executedAt);
   let i = 0;
@@ -97,27 +100,27 @@ export function buildDailySeries(txs: LedgerTx[], prices: PriceBook, toDay: stri
     let value = 0;
     let invested = 0;
     let estimated = false;
+    const isLast = day >= toDay;
+    const used = new Map<string, { price: number; estimated: boolean }>();
     for (const p of ledger.positions.values()) {
       if (p.quantity <= 0) continue;
       invested += p.costBasis;
       const market = prices.get(p.instrumentId, day);
       if (market) {
         value += p.quantity * market.price;
+        if (isLast) used.set(p.instrumentId, { price: market.price, estimated: false });
         continue;
       }
       const fb = fallback.get(p.instrumentId, day);
-      if (fb) {
-        value += p.quantity * fb.price;
-        estimated = true;
-        if (!prices.has(p.instrumentId)) missing.add(p.instrumentId);
-      } else {
-        value += p.costBasis;
-        estimated = true;
-        missing.add(p.instrumentId);
-      }
+      const unit = fb ? fb.price : p.costBasis / p.quantity;
+      value += p.quantity * unit;
+      estimated = true;
+      if (!prices.has(p.instrumentId) || !fb) missing.add(p.instrumentId);
+      if (isLast) used.set(p.instrumentId, { price: unit, estimated: true });
     }
+    if (isLast) lastPrices = used;
     points.push({ date: day, value, invested, flow, estimated });
     day = addDays(day, 1);
   }
-  return { points, ledger, missingPrices: [...missing] };
+  return { points, ledger, missingPrices: [...missing], lastPrices };
 }

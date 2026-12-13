@@ -1,0 +1,43 @@
+import { decryptSecret } from "../crypto.js";
+import { sql } from "../db.js";
+import { syncBitpandaPositions } from "../providers/bitpanda.js";
+import { syncT212History, syncT212Positions } from "../providers/trading212.js";
+
+interface AccountRow {
+  id: number;
+  platform: "trading212" | "bitpanda";
+  api_key_enc: string | null;
+  api_secret_enc: string | null;
+  last_sync_at: Date | null;
+}
+
+/** Synchronise un compte connecté par API (lecture seule). */
+export async function syncAccount(accountId: number, opts: { history?: boolean } = {}): Promise<string> {
+  const [acc] = await sql<AccountRow[]>`SELECT id, platform, api_key_enc, api_secret_enc, last_sync_at FROM accounts WHERE id = ${accountId}`;
+  if (!acc || !acc.api_key_enc) return "Aucune clé API : utilise l'import CSV.";
+  const key = decryptSecret(acc.api_key_enc);
+  try {
+    let msg: string;
+    if (acc.platform === "trading212") {
+      if (!acc.api_secret_enc) throw new Error("Secret API Trading 212 manquant");
+      const secret = decryptSecret(acc.api_secret_enc);
+      const n = await syncT212Positions(key, secret);
+      msg = `${n} position(s) actualisée(s)`;
+      if (opts.history) {
+        const [last] = await sql<{ d: Date | null }[]>`SELECT max(executed_at) AS d FROM transactions WHERE account_id = ${acc.id}`;
+        const from = last?.d ? new Date(last.d.getTime() - 7 * 86_400_000) : new Date("2015-01-01T00:00:00Z");
+        const imp = await syncT212History(acc.id, key, secret, from);
+        msg += ` ; historique : ${imp.inserted} nouvelle(s) transaction(s), ${imp.duplicates} déjà connue(s)`;
+      }
+    } else {
+      const n = await syncBitpandaPositions(key);
+      msg = `${n} position(s) actualisée(s) (l'historique Bitpanda passe par l'import CSV)`;
+    }
+    await sql`UPDATE accounts SET last_sync_at = now(), last_sync_status = ${`OK : ${msg}`} WHERE id = ${acc.id}`;
+    return msg;
+  } catch (e) {
+    const msg = (e as Error).message;
+    await sql`UPDATE accounts SET last_sync_status = ${`Erreur : ${msg}`} WHERE id = ${acc.id}`;
+    throw e;
+  }
+}

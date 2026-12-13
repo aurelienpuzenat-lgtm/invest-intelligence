@@ -1,0 +1,241 @@
+import { parseBrokerCsv, computePeriod, type PeriodKey } from "@ii/core";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { requireUser } from "../auth.js";
+import { encryptSecret, maskSecret, decryptSecret } from "../crypto.js";
+import { sql } from "../db.js";
+import { bitpandaCheck } from "../providers/bitpanda.js";
+import { t212Summary } from "../providers/trading212.js";
+import { saveImport } from "../services/importer.js";
+import { runJob } from "../services/jobs.js";
+import { computeDashboard, computeHistory } from "../services/portfolio.js";
+import { updatePrices } from "../services/prices.js";
+import { DEFAULT_PROFILE, getSetting, PROVIDERS, providerKeyStatus, setProviderKey, setSetting } from "../services/settings.js";
+import { syncAccount } from "../services/sync.js";
+
+const PERIODS = ["1D", "7D", "1M", "3M", "6M", "1Y", "3Y", "ALL"] as const;
+
+export async function apiRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireUser);
+  const uid = (req: { userId: number | null }) => req.userId as number;
+
+  // ---------- Comptes ----------
+  app.get("/api/accounts", async (req) => {
+    const rows = await sql<{ id: number; platform: string; name: string; currency: string; api_key_enc: string | null; last_sync_at: Date | null; last_sync_status: string | null; tx_count: number }[]>`
+      SELECT a.*, (SELECT count(*)::int FROM transactions t WHERE t.account_id = a.id) AS tx_count
+      FROM accounts a WHERE user_id = ${uid(req)} ORDER BY id`;
+    return rows.map((a) => ({
+      id: a.id,
+      platform: a.platform,
+      name: a.name,
+      currency: a.currency,
+      apiKey: a.api_key_enc ? maskSecret(decryptSecret(a.api_key_enc)) : null,
+      lastSyncAt: a.last_sync_at,
+      lastSyncStatus: a.last_sync_status,
+      txCount: a.tx_count,
+    }));
+  });
+
+  app.post("/api/accounts", async (req, reply) => {
+    const body = z.object({ platform: z.enum(["trading212", "bitpanda"]), name: z.string().trim().min(1).max(60) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Plateforme ou nom invalide" });
+    const [row] = await sql<{ id: number }[]>`
+      INSERT INTO accounts (user_id, platform, name) VALUES (${uid(req)}, ${body.data.platform}, ${body.data.name})
+      ON CONFLICT (user_id, platform, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`;
+    return { id: row!.id };
+  });
+
+  app.delete("/api/accounts/:id", async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    await sql`DELETE FROM accounts WHERE id = ${id} AND user_id = ${uid(req)}`;
+    return { ok: true };
+  });
+
+  /** Enregistre une clé API en lecture seule après l'avoir testée. Jamais de mot de passe. */
+  app.put("/api/accounts/:id/api-key", async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const body = z.object({ apiKey: z.string().trim().min(8).max(500).nullable(), apiSecret: z.string().trim().max(500).optional() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Clé invalide" });
+    const [acc] = await sql<{ platform: string }[]>`SELECT platform FROM accounts WHERE id = ${id} AND user_id = ${uid(req)}`;
+    if (!acc) return reply.code(404).send({ error: "Compte introuvable" });
+    if (body.data.apiKey === null) {
+      await sql`UPDATE accounts SET api_key_enc = NULL, api_secret_enc = NULL WHERE id = ${id}`;
+      return { ok: true };
+    }
+    try {
+      if (acc.platform === "trading212") {
+        if (!body.data.apiSecret) return reply.code(400).send({ error: "Trading 212 demande la clé ET le secret API" });
+        await t212Summary(body.data.apiKey, body.data.apiSecret);
+      } else {
+        await bitpandaCheck(body.data.apiKey);
+      }
+    } catch (e) {
+      return reply.code(400).send({ error: `Test de connexion échoué : ${(e as Error).message}` });
+    }
+    await sql`UPDATE accounts SET api_key_enc = ${encryptSecret(body.data.apiKey)},
+      api_secret_enc = ${body.data.apiSecret ? encryptSecret(body.data.apiSecret) : null} WHERE id = ${id}`;
+    return { ok: true };
+  });
+
+  app.post("/api/accounts/:id/sync", async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const { history } = (req.body ?? {}) as { history?: boolean };
+    const [acc] = await sql`SELECT id FROM accounts WHERE id = ${id} AND user_id = ${uid(req)}`;
+    if (!acc) return reply.code(404).send({ error: "Compte introuvable" });
+    if (history) {
+      // L'export Trading 212 peut prendre plusieurs minutes : tâche de fond.
+      void runJob(`sync-history-${id}`, async () => ({ result: null, message: await syncAccount(id, { history: true }) }));
+      return { started: true, message: "Récupération de l'historique lancée (quelques minutes)." };
+    }
+    try {
+      return { message: await syncAccount(id) };
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
+  });
+
+  // ---------- Import CSV ----------
+  app.post("/api/accounts/:id/import", { bodyLimit: 25 * 1024 * 1024 }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const body = z.object({ filename: z.string().max(200).optional(), content: z.string().min(1), dryRun: z.boolean().optional() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Fichier vide ou invalide" });
+    const [acc] = await sql<{ platform: "trading212" | "bitpanda"; currency: string }[]>`SELECT platform, currency FROM accounts WHERE id = ${id} AND user_id = ${uid(req)}`;
+    if (!acc) return reply.code(404).send({ error: "Compte introuvable" });
+    let parsed;
+    try {
+      parsed = parseBrokerCsv(body.data.content, acc.platform, acc.currency);
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+    if (parsed.transactions.length === 0 && parsed.issues.length > 0 && parsed.issues[0]!.line === 1) {
+      return reply.code(400).send({ error: parsed.issues[0]!.message });
+    }
+    if (body.data.dryRun) {
+      const byType: Record<string, number> = {};
+      for (const t of parsed.transactions) byType[t.type] = (byType[t.type] ?? 0) + 1;
+      const dates = parsed.transactions.map((t) => t.executedAt.getTime());
+      return {
+        preview: true,
+        count: parsed.transactions.length,
+        byType,
+        from: dates.length ? new Date(Math.min(...dates)) : null,
+        to: dates.length ? new Date(Math.max(...dates)) : null,
+        skipped: parsed.skipped,
+        issues: parsed.issues.slice(0, 50),
+        issueCount: parsed.issues.length,
+        sample: parsed.transactions.slice(0, 8),
+      };
+    }
+    const summary = await saveImport(id, parsed, "csv", body.data.filename ?? null);
+    // Récupère les cours manquants en arrière-plan.
+    void runJob("prices", async () => ({ result: null, message: await updatePrices(uid(req)) }));
+    return summary;
+  });
+
+  app.get("/api/accounts/:id/transactions", async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    return sql`
+      SELECT t.id, t.type, t.executed_at, t.quantity, t.price, t.price_currency, t.amount, t.amount_currency, t.fees, t.note, t.source,
+             i.name, i.symbol, i.isin
+      FROM transactions t JOIN accounts a ON a.id = t.account_id LEFT JOIN instruments i ON i.id = t.instrument_id
+      WHERE a.id = ${id} AND a.user_id = ${uid(req)} ORDER BY t.executed_at DESC LIMIT 2000`;
+  });
+
+  // ---------- Portefeuille ----------
+  app.get("/api/dashboard", async (req) => computeDashboard(uid(req)));
+
+  app.get("/api/history", async (req) => {
+    const q = z.object({ period: z.enum(PERIODS).default("1Y") }).parse(req.query);
+    const points = await computeHistory(uid(req));
+    const perf = computePeriod(points, q.period as PeriodKey);
+    const from = perf?.from ?? points[0]?.date ?? "";
+    return { period: q.period, performance: perf, points: points.filter((p) => p.date >= from) };
+  });
+
+  app.get("/api/instruments/:id", async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const [inst] = await sql`SELECT * FROM instruments WHERE id = ${id}`;
+    if (!inst) return reply.code(404).send({ error: "Instrument introuvable" });
+    const txs = await sql`
+      SELECT t.type, t.executed_at, t.quantity, t.price, t.price_currency, t.amount, t.fees, t.note, a.platform, a.name AS account
+      FROM transactions t JOIN accounts a ON a.id = t.account_id
+      WHERE t.instrument_id = ${id} AND a.user_id = ${uid(req)} ORDER BY t.executed_at DESC`;
+    const prices = await sql`SELECT day, close, currency, provider FROM prices WHERE instrument_id = ${id} ORDER BY day`;
+    return { instrument: inst, transactions: txs, prices };
+  });
+
+  /** Correction manuelle de la source de cours d'un instrument. */
+  app.patch("/api/instruments/:id", async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const body = z
+      .object({
+        priceProvider: z.enum(["twelvedata", "coingecko", "manual"]).nullable().optional(),
+        priceSymbol: z.string().trim().max(100).nullable().optional(),
+        assetClass: z.enum(["stock", "etf", "crypto", "metal", "commodity", "fund", "other"]).optional(),
+        sector: z.string().trim().max(80).nullable().optional(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Données invalides" });
+    const d = body.data;
+    if (d.priceProvider !== undefined || d.priceSymbol !== undefined) {
+      await sql`UPDATE instruments SET price_provider = ${d.priceProvider ?? null}, price_symbol = ${d.priceSymbol ?? null},
+        price_status = 'Source de cours définie manuellement' WHERE id = ${id}`;
+      await sql`DELETE FROM prices WHERE instrument_id = ${id}`;
+    }
+    if (d.assetClass) await sql`UPDATE instruments SET asset_class = ${d.assetClass} WHERE id = ${id}`;
+    if (d.sector !== undefined) await sql`UPDATE instruments SET sector = ${d.sector}, sector_source = ${d.sector ? "Saisie manuelle" : null} WHERE id = ${id}`;
+    return { ok: true };
+  });
+
+  // ---------- Données et tâches ----------
+  app.post("/api/prices/update", async (req) => {
+    void runJob("prices", async () => ({ result: null, message: await updatePrices(uid(req)) }));
+    return { started: true };
+  });
+
+  app.get("/api/jobs", async () =>
+    sql`SELECT job, started_at, finished_at, status, message FROM job_runs ORDER BY started_at DESC LIMIT 30`,
+  );
+
+  // ---------- Paramètres ----------
+  app.get("/api/settings", async (req) => ({
+    profile: await getSetting(uid(req), "profile", DEFAULT_PROFILE),
+    providerKeys: await providerKeyStatus(uid(req)),
+  }));
+
+  app.put("/api/settings/profile", async (req, reply) => {
+    const body = z
+      .object({
+        horizon: z.enum(["court", "moyen", "long"]),
+        risk: z.enum(["prudent", "equilibre", "dynamique"]),
+        capital: z.number().nonnegative().nullable(),
+        maxLinePct: z.number().min(1).max(100),
+        maxSectorPct: z.number().min(1).max(100),
+        maxCryptoPct: z.number().min(0).max(100),
+        maxSpeculativePct: z.number().min(0).max(100),
+      })
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message ?? "Profil invalide" });
+    await setSetting(uid(req), "profile", body.data);
+    return { ok: true };
+  });
+
+  app.put("/api/settings/provider-keys/:provider", async (req, reply) => {
+    const provider = (req.params as { provider: string }).provider;
+    if (!(PROVIDERS as readonly string[]).includes(provider)) return reply.code(404).send({ error: "Fournisseur inconnu" });
+    const body = z.object({ key: z.string().trim().max(300).nullable() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Clé invalide" });
+    await setProviderKey(uid(req), provider as (typeof PROVIDERS)[number], body.data.key || null);
+    return { ok: true };
+  });
+
+  /** Export RGPD : toutes tes données, sans les secrets. */
+  app.get("/api/export", async (req, reply) => {
+    const accounts = await sql`SELECT id, platform, name, currency, created_at FROM accounts WHERE user_id = ${uid(req)}`;
+    const ids = accounts.map((a) => a.id as number);
+    const transactions = ids.length ? await sql`SELECT * FROM transactions WHERE account_id IN ${sql(ids)}` : [];
+    const settings = await sql`SELECT key, value FROM settings WHERE user_id = ${uid(req)} AND key <> 'provider_keys'`;
+    reply.header("content-disposition", `attachment; filename="invest-intelligence-export.json"`);
+    return { exportedAt: new Date(), accounts, transactions, settings };
+  });
+}
