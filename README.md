@@ -22,8 +22,7 @@ Chaque prix affiché indique sa source et sa date. Quand un cours manque, l'appl
 2. **Récupère le code** :
    - avec Git : `git clone https://github.com/aurelienpuzenat-lgtm/invest-intelligence.git`
    - ou sur GitHub : bouton vert **Code** puis **Download ZIP**, et décompresse le dossier.
-3. **Crée le fichier de configuration** : dans le dossier, copie `.env.example` et renomme la copie en `.env`.
-   Ouvre `.env` et remplace `change-moi-par-un-mot-de-passe-long` par un mot de passe long, **uniquement avec des lettres et des chiffres**.
+3. **Aucun fichier à créer** : l'application fonctionne telle quelle. (Facultatif, pour les utilisateurs avancés : copier `.env.example` en `.env` pour changer le port ou le mot de passe interne de la base. Ce fichier commence par un point, il est donc caché par défaut sur Mac et Linux.)
 4. **Démarre l'application** : ouvre un terminal dans le dossier et tape :
    ```
    docker compose up -d
