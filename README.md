@@ -32,6 +32,19 @@ Chaque prix affiché indique sa source et sa date. Quand un cours manque, l'appl
 
 L'application n'est accessible que depuis ton ordinateur. Elle redémarre toute seule avec Docker Desktop.
 
+### Mettre à jour facilement (Mac)
+
+Au lieu de retélécharger le ZIP à chaque fois :
+
+1. Installe **GitHub Desktop** (gratuit) : https://desktop.github.com, puis connecte-toi avec ton compte GitHub.
+2. Menu **File › Clone Repository**, choisis `invest-intelligence`, dossier `Documents`, puis **Clone**.
+3. Une seule fois, arrête l'ancienne copie : `cd ~/Downloads/invest-intelligence-main && docker compose down`. Tes données sont conservées.
+4. Ensuite, pour chaque mise à jour :
+   - dans GitHub Desktop, clique sur **Fetch origin**, puis **Pull origin** ;
+   - dans le Finder, ouvre `Documents/invest-intelligence` et double-clique sur **mettre-a-jour.command**.
+
+Le script reconstruit l'application, la redémarre et ouvre la page. Si macOS refuse de l'ouvrir : clic droit › Ouvrir. La version installée s'affiche en bas du menu de gauche.
+
 ### Commandes utiles
 
 | Action | Commande |
@@ -80,6 +93,12 @@ Les clés sont chiffrées (AES-256-GCM) avant d'être enregistrées.
 2. Copie le jeton donné par BotFather dans **Alertes › Telegram** et clique sur « Enregistrer ».
 3. Ouvre ton bot dans Telegram et envoie-lui `/start`.
 4. Clique sur « Détecter ma conversation », puis sur « Envoyer un test ».
+
+## Analyse des actions (note sur 100)
+
+Pour chaque action détenue et chaque entreprise de ta liste de suivi : une note sur 100 calculée à partir de 10 critères publiés (rentabilité 25 points, croissance 20, solidité financière 20, valorisation 15, tendance 10, risque 10). Chaque critère affiche sa valeur, les points obtenus, la règle de calcul, la source (Finnhub) et la date. Les critères non publiés sont exclus, et aucune note n'est donnée sous 50 % de critères disponibles. Ce n'est pas une recommandation.
+
+Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et colle la clé dans **Paramètres › Fournisseurs de données › Finnhub**. L'offre gratuite couvre surtout les entreprises américaines ; pour d'autres, certaines données peuvent manquer, et l'application l'indique.
 
 ## Limites connues
 

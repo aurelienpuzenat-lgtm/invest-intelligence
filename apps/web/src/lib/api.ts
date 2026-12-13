@@ -135,3 +135,22 @@ export interface AlertsResponse {
   telegramToken: string | null;
   events: Array<{ id: number; rule: string; title: string; message: string; sent_via: string | null; send_error: string | null; created_at: string }>;
 }
+
+export interface Criterion {
+  id: string; group: string; label: string; weight: number; value: number | null; unit: "%" | "x" | ""; score: number | null; rule: string; field: string | null;
+}
+export interface StockScore {
+  score: number | null; coverage: number; band: "solide" | "mitige" | "fragile" | "insuffisant";
+  groups: Array<{ group: string; weight: number; score: number | null; available: number }>;
+  criteria: Criterion[];
+}
+export interface FinnhubProfile { name?: string; ticker?: string; country?: string; currency?: string; exchange?: string; finnhubIndustry?: string; marketCapitalization?: number; weburl?: string }
+export interface AnalysisRow {
+  symbol: string | null; name: string; held: boolean; weight: number | null; instrumentId: number | null; watchId: number | null; isin: string | null;
+  symbolGuessed: boolean; profile: FinnhubProfile | null; result: StockScore | null; fetchedAt: string | null; status: "ok" | "pending" | "no-symbol" | "no-data";
+}
+export interface AnalysisOverview { source: string; hasKey: boolean; refreshing: boolean; lastRefresh: { at: string; message: string } | null; rows: AnalysisRow[] }
+export interface AnalysisDetail {
+  symbol: string; source: string; fetchedAt: string | null; stale: boolean; error: string | null; profile: FinnhubProfile; result: StockScore;
+  facts: { marketCap: number | null; high52: number | null; low52: number | null; dividendYield: number | null };
+}

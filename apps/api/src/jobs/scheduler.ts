@@ -5,6 +5,8 @@ import { updatePrices } from "../services/prices.js";
 import { firstUserId } from "../services/settings.js";
 import { syncAccount } from "../services/sync.js";
 import { checkAlerts } from "../services/alerts.js";
+import { refreshAnalysis } from "../services/analysis.js";
+import { getProviderKey } from "../services/settings.js";
 
 /**
  * Tâches automatiques (heure de Paris) :
@@ -39,6 +41,12 @@ export function startScheduler() {
   new Cron("0 3 * * *", { timezone: tz, protect: true }, async () => {
     const rows = await sql<{ id: number }[]>`SELECT id FROM accounts WHERE api_key_enc IS NOT NULL AND platform = 'trading212'`;
     for (const a of rows) await runJob(`sync-history-${a.id}`, async () => ({ result: null, message: await syncAccount(a.id, { history: true }) }));
+  });
+
+  // Indicateurs financiers (note sur 100) : chaque jour à 6 h, seulement ceux de plus de 24 h.
+  new Cron("0 6 * * *", { timezone: tz, protect: true }, async () => {
+    const uid = await firstUserId();
+    if (uid && (await getProviderKey(uid, "finnhub"))) await runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid) }));
   });
 
   // Rattrapage au démarrage (ordinateur éteint la veille).

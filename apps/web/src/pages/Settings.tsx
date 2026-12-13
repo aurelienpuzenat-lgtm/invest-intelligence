@@ -5,10 +5,10 @@ import { fmtDateTime } from "../lib/format";
 
 interface SettingsResponse {
   profile: Profile;
-  providerKeys: Record<"twelvedata" | "coingecko" | "groq", string | null>;
+  providerKeys: Record<"twelvedata" | "coingecko" | "finnhub" | "groq", string | null>;
 }
 
-const PROVIDERS: Array<{ id: "twelvedata" | "coingecko" | "groq"; name: string; text: string; url: string; phase?: number }> = [
+const PROVIDERS: Array<{ id: "twelvedata" | "coingecko" | "finnhub" | "groq"; name: string; text: string; url: string; phase?: number }> = [
   {
     id: "twelvedata",
     name: "Twelve Data",
@@ -20,6 +20,12 @@ const PROVIDERS: Array<{ id: "twelvedata" | "coingecko" | "groq"; name: string; 
     name: "CoinGecko (Demo)",
     text: "Cours des cryptomonnaies. Facultatif : sans clé, l'application tente l'accès public, plus limité.",
     url: "https://www.coingecko.com/en/api/pricing",
+  },
+  {
+    id: "finnhub",
+    name: "Finnhub",
+    text: "Indicateurs financiers des entreprises pour la note sur 100 (rentabilité, dette, croissance…). Offre gratuite : 60 appels par minute.",
+    url: "https://finnhub.io/register",
   },
   {
     id: "groq",

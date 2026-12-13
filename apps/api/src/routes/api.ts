@@ -13,6 +13,9 @@ import { updatePrices } from "../services/prices.js";
 import { DEFAULT_PROFILE, getSetting, PROVIDERS, providerKeyStatus, setProviderKey, setSetting } from "../services/settings.js";
 import { syncAccount } from "../services/sync.js";
 import { cryptoOverview } from "../services/market.js";
+import { analysisDetail, analysisOverview, refreshAnalysis } from "../services/analysis.js";
+import { finnhubSearch } from "../providers/finnhub.js";
+import { getProviderKey } from "../services/settings.js";
 import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
 import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
 
@@ -213,6 +216,66 @@ export async function apiRoutes(app: FastifyInstance) {
     } catch (e) {
       return reply.code(502).send({ error: `Données crypto indisponibles : ${(e as Error).message}` });
     }
+  });
+
+  // ---------- Analyse des actions (note sur 100) ----------
+  app.get("/api/analysis", async (req) => {
+    const o = await analysisOverview(uid(req));
+    // Premier affichage : on lance l'actualisation des titres sans données, en arrière-plan.
+    if (o.hasKey && !o.refreshing && o.rows.some((r) => r.status === "pending")) {
+      void runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid(req)) }));
+      o.refreshing = true;
+    }
+    return o;
+  });
+
+  app.post("/api/analysis/refresh", async (req, reply) => {
+    if (!(await getProviderKey(uid(req), "finnhub"))) return reply.code(400).send({ error: "Ajoute d'abord ta clé Finnhub gratuite dans Paramètres." });
+    void runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid(req), true) }));
+    return { started: true };
+  });
+
+  app.get("/api/analysis/stock/:symbol", async (req, reply) => {
+    const symbol = (req.params as { symbol: string }).symbol.toUpperCase();
+    if (!/^[A-Z0-9.\-]{1,20}$/.test(symbol)) return reply.code(400).send({ error: "Symbole invalide" });
+    try {
+      return await analysisDetail(uid(req), symbol);
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
+  });
+
+  app.get("/api/analysis/search", async (req, reply) => {
+    const q = String((req.query as { q?: string }).q ?? "").trim();
+    if (q.length < 1 || q.length > 40) return [];
+    const key = await getProviderKey(uid(req), "finnhub");
+    if (!key) return reply.code(400).send({ error: "Clé Finnhub manquante" });
+    try {
+      return await finnhubSearch(key, q);
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/watchlist", async (req, reply) => {
+    const body = z.object({ symbol: z.string().trim().toUpperCase().regex(/^[A-Z0-9.\-]{1,20}$/), name: z.string().trim().max(200).optional() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Symbole invalide" });
+    await sql`INSERT INTO watchlist (user_id, symbol, name) VALUES (${uid(req)}, ${body.data.symbol}, ${body.data.name ?? null})
+      ON CONFLICT (user_id, symbol) DO NOTHING`;
+    return { ok: true };
+  });
+
+  app.delete("/api/watchlist/:id", async (req) => {
+    await sql`DELETE FROM watchlist WHERE id = ${Number((req.params as { id: string }).id)} AND user_id = ${uid(req)}`;
+    return { ok: true };
+  });
+
+  /** Symbole Finnhub forcé pour un titre détenu (si la correspondance automatique est fausse). */
+  app.put("/api/analysis/instrument/:id", async (req, reply) => {
+    const body = z.object({ symbol: z.string().trim().toUpperCase().regex(/^[A-Z0-9.\-]{1,20}$/).nullable() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Symbole invalide" });
+    await sql`UPDATE instruments SET analysis_symbol = ${body.data.symbol} WHERE id = ${Number((req.params as { id: string }).id)}`;
+    return { ok: true };
   });
 
   // ---------- Alertes ----------

@@ -9,7 +9,7 @@ const TTL_MS = 10 * 60_000;
 
 interface Cached<T> { data: T; fetchedAt: string; source: string }
 
-async function cached<T>(key: string, maxAgeMs: number, fetcher: () => Promise<T>): Promise<Cached<T> & { stale: boolean; error: string | null }> {
+export async function cached<T>(key: string, maxAgeMs: number, fetcher: () => Promise<T>, source = SOURCE): Promise<Cached<T> & { stale: boolean; error: string | null }> {
   const [row] = await sql<{ data: T; fetched_at: Date; source: string }[]>`SELECT data, fetched_at, source FROM market_cache WHERE key = ${key}`;
   if (row && Date.now() - row.fetched_at.getTime() < maxAgeMs) {
     return { data: row.data, fetchedAt: row.fetched_at.toISOString(), source: row.source, stale: false, error: null };
@@ -17,10 +17,10 @@ async function cached<T>(key: string, maxAgeMs: number, fetcher: () => Promise<T
   try {
     const data = await fetcher();
     const [saved] = await sql<{ fetched_at: Date }[]>`
-      INSERT INTO market_cache (key, data, source, fetched_at) VALUES (${key}, ${sql.json(data as never)}, ${SOURCE}, now())
+      INSERT INTO market_cache (key, data, source, fetched_at) VALUES (${key}, ${sql.json(data as never)}, ${source}, now())
       ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, source = EXCLUDED.source, fetched_at = EXCLUDED.fetched_at
       RETURNING fetched_at`;
-    return { data, fetchedAt: saved!.fetched_at.toISOString(), source: SOURCE, stale: false, error: null };
+    return { data, fetchedAt: saved!.fetched_at.toISOString(), source, stale: false, error: null };
   } catch (e) {
     // Données précédentes conservées, mais signalées comme anciennes.
     if (row) return { data: row.data, fetchedAt: row.fetched_at.toISOString(), source: row.source, stale: true, error: (e as Error).message };
