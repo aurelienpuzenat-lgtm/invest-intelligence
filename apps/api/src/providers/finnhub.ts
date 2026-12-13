@@ -46,3 +46,11 @@ export const FINNHUB_SUFFIX: Record<string, string> = {
   XPAR: ".PA", XETR: ".DE", XFRA: ".F", XAMS: ".AS", XBRU: ".BR", XLIS: ".LS", XMIL: ".MI", XMAD: ".MC",
   XLON: ".L", XSWX: ".SW", XSTO: ".ST", XCSE: ".CO", XHEL: ".HE", XOSL: ".OL", XWBO: ".VI", XDUB: ".IR", XTSE: ".TO",
 };
+
+export interface FinnhubQuote { c: number; d: number | null; dp: number | null; pc: number; t: number }
+
+/** Dernier cours d'un titre ou d'un ETF américain (offre gratuite). c = 0 quand le symbole n'est pas couvert. */
+export async function finnhubQuote(apiKey: string, symbol: string): Promise<FinnhubQuote | null> {
+  const q = await call<FinnhubQuote>("/quote", { symbol }, apiKey);
+  return q && q.c > 0 ? q : null;
+}

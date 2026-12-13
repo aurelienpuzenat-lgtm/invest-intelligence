@@ -126,14 +126,15 @@ export interface CryptoOverview {
 }
 
 export interface AlertConfig {
-  enabled: boolean; telegramChatId: string | null; telegramChatName: string | null; hideAmounts: boolean;
+  enabled: boolean; hideAmounts: boolean;
   portfolioMovePct: number; positionMovePct: number; concentration: boolean; jobErrors: boolean; dailySummary: boolean; dailySummaryHour: number;
+  marketMoves: boolean; indexMovePct: number; sectorMovePct: number; cryptoMovePct: number; priceZones: boolean; newPepites: boolean; ipoSoon: boolean;
 }
 
 export interface AlertsResponse {
   config: AlertConfig;
-  telegramToken: string | null;
-  events: Array<{ id: number; rule: string; title: string; message: string; sent_via: string | null; send_error: string | null; created_at: string }>;
+  lastSeen: string | null;
+  events: Array<{ id: number; rule: string; title: string; message: string; created_at: string }>;
 }
 
 export interface Criterion {

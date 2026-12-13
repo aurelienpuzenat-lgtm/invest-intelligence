@@ -85,14 +85,12 @@ Les clés sont chiffrées (AES-256-GCM) avant d'être enregistrées.
 ## Phase 2 (en cours)
 
 - **Cryptomonnaies** : les 100 premières cryptos par capitalisation en euros (cours, variations 1 h à 30 j, capitalisation, volume, écart au plus haut historique, courbe 7 jours), données globales du marché, cryptos les plus recherchées, et tes cryptos signalées « détenue ». Source : CoinGecko, avec la date de chaque donnée. Données mises en cache 10 minutes.
-- **Alertes** : variation du portefeuille sur 24 h, forte variation d'une position, dépassement de tes seuils de concentration, échec d'une synchronisation, résumé quotidien. Affichées dans l'application et, si tu veux, envoyées sur Telegram (gratuit). Par défaut, aucun montant en euros n'est envoyé sur Telegram.
-
-### Configurer Telegram
-
-1. Dans Telegram, ouvre **@BotFather**, envoie `/newbot`, choisis un nom puis un identifiant finissant par « bot ».
-2. Copie le jeton donné par BotFather dans **Alertes › Telegram** et clique sur « Enregistrer ».
-3. Ouvre ton bot dans Telegram et envoie-lui `/start`.
-4. Clique sur « Détecter ma conversation », puis sur « Envoyer un test ».
+- **Alertes du marché** : affichées uniquement dans l'application (pastille rouge dans le menu pour les nouvelles), vérifiées toutes les 30 minutes :
+  - fortes variations des grands indices (S&P 500, Nasdaq 100, Dow Jones, Euro Stoxx 50, Bourse de Paris, Bourse de Francfort, petites capitalisations US) et des 11 secteurs américains, mesurées sur les ETF qui les répliquent (Finnhub, clé gratuite), du Bitcoin, de l'Ether et de tes cryptos (CoinGecko) ;
+  - tes titres qui atteignent ou approchent leur plus haut ou plus bas des 3 derniers mois, ou franchissent leur moyenne 200 séances ;
+  - nouvelles pépites du marché (note d'au moins 60/100) et introductions en Bourse dans les 7 jours ;
+  - ton portefeuille : variation sur 24 h, forte variation d'une position, concentration, résumé quotidien, erreurs techniques.
+  Chaque seuil est réglable. La page montre aussi « Le marché maintenant » (indices, secteurs, cryptos).
 
 ## Analyse des actions (note sur 100)
 

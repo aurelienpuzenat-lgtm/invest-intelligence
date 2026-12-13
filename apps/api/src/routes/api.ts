@@ -23,6 +23,7 @@ import { getProviderKey } from "../services/settings.js";
 import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
 import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
 import { accountsOverview } from "../services/accounts.js";
+import { marketSnapshot } from "../services/marketwatch.js";
 import { opportunitiesOverview, refreshOpportunities } from "../services/opportunities.js";
 import { pepitesOverview, refreshPepites, setSecContact } from "../services/pepites.js";
 import { chat, CLAUDE_MODELS, getAssistantConfig, GROQ_MODELS, ollamaModels, setAssistantConfig } from "../services/assistant.js";
@@ -335,14 +336,39 @@ export async function apiRoutes(app: FastifyInstance) {
     jobErrors: z.boolean(),
     dailySummary: z.boolean(),
     dailySummaryHour: z.number().int().min(0).max(23),
+    marketMoves: z.boolean(),
+    indexMovePct: z.number().min(0.5).max(20),
+    sectorMovePct: z.number().min(0.5).max(20),
+    cryptoMovePct: z.number().min(1).max(50),
+    priceZones: z.boolean(),
+    newPepites: z.boolean(),
+    ipoSoon: z.boolean(),
+  }).partial();
+
+  app.get("/api/alerts", async (req) => {
+    const lastSeen = await getSetting<string | null>(uid(req), "alerts_last_seen", null);
+    return {
+      config: await getAlertConfig(uid(req)),
+      lastSeen,
+      events: await sql`SELECT id, rule, title, message, created_at FROM alert_events
+        WHERE user_id = ${uid(req)} ORDER BY created_at DESC LIMIT 200`,
+    };
   });
 
-  app.get("/api/alerts", async (req) => ({
-    config: await getAlertConfig(uid(req)),
-    telegramToken: await telegramTokenMasked(uid(req)),
-    events: await sql`SELECT id, rule, title, message, sent_via, send_error, created_at FROM alert_events
-      WHERE user_id = ${uid(req)} ORDER BY created_at DESC LIMIT 100`,
-  }));
+  /** Nombre d'alertes non lues (pastille du menu). */
+  app.get("/api/alerts/unread", async (req) => {
+    const lastSeen = await getSetting<string | null>(uid(req), "alerts_last_seen", null);
+    const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM alert_events WHERE user_id = ${uid(req)}
+      AND created_at > ${lastSeen ? new Date(lastSeen) : new Date(0)}`;
+    return { count: r?.n ?? 0 };
+  });
+  app.post("/api/alerts/seen", async (req) => {
+    await setSetting(uid(req), "alerts_last_seen", new Date().toISOString());
+    return { ok: true };
+  });
+
+  /** Le marché maintenant : indices, secteurs et cryptos (cache 10 minutes). */
+  app.get("/api/market", async (req) => marketSnapshot(uid(req)));
 
   app.put("/api/alerts/config", async (req, reply) => {
     const body = alertSchema.safeParse(req.body);

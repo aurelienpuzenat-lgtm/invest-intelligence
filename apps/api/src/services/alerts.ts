@@ -1,6 +1,9 @@
 import { decryptSecret, encryptSecret, maskSecret } from "../crypto.js";
 import { sql } from "../db.js";
 import { telegramSend } from "../providers/telegram.js";
+import { ipoCalendar } from "./ipo.js";
+import { marketSnapshot } from "./marketwatch.js";
+import { opportunitiesOverview } from "./opportunities.js";
 import { computeDashboard } from "./portfolio.js";
 import { DEFAULT_PROFILE, getSetting, setSetting, type InvestorProfile } from "./settings.js";
 
@@ -16,6 +19,14 @@ export interface AlertConfig {
   jobErrors: boolean;
   dailySummary: boolean;
   dailySummaryHour: number;
+  /** Alertes du marché (affichées dans l'application). */
+  marketMoves: boolean;
+  indexMovePct: number;
+  sectorMovePct: number;
+  cryptoMovePct: number;
+  priceZones: boolean;
+  newPepites: boolean;
+  ipoSoon: boolean;
 }
 
 export const DEFAULT_ALERTS: AlertConfig = {
@@ -29,6 +40,13 @@ export const DEFAULT_ALERTS: AlertConfig = {
   jobErrors: true,
   dailySummary: false,
   dailySummaryHour: 19,
+  marketMoves: true,
+  indexMovePct: 2,
+  sectorMovePct: 3,
+  cryptoMovePct: 7,
+  priceZones: true,
+  newPepites: true,
+  ipoSoon: true,
 };
 
 export async function getAlertConfig(userId: number): Promise<AlertConfig> {
@@ -75,24 +93,14 @@ function isoWeek(d = new Date()) {
 interface Candidate { rule: string; key: string; title: string; message: string }
 
 /**
- * Enregistre l'alerte si elle est nouvelle (anti-doublon), puis l'envoie sur Telegram si configuré.
+ * Enregistre l'alerte si elle est nouvelle (anti-doublon). Les alertes s'affichent uniquement dans l'application.
  * Renvoie true si une nouvelle alerte a été créée.
  */
-async function emit(userId: number, cfg: AlertConfig, c: Candidate): Promise<boolean> {
+async function emit(userId: number, _cfg: AlertConfig, c: Candidate): Promise<boolean> {
   const [row] = await sql<{ id: number }[]>`
     INSERT INTO alert_events (user_id, rule, dedupe_key, title, message) VALUES (${userId}, ${c.rule}, ${c.key}, ${c.title}, ${c.message})
     ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING id`;
-  if (!row) return false;
-  const token = await getTelegramToken(userId);
-  if (cfg.enabled && token && cfg.telegramChatId) {
-    try {
-      await telegramSend(token, cfg.telegramChatId, `${c.title}\n${c.message}\n\nInvest Intelligence · information, pas un conseil.`);
-      await sql`UPDATE alert_events SET sent_via = 'telegram' WHERE id = ${row.id}`;
-    } catch (e) {
-      await sql`UPDATE alert_events SET send_error = ${(e as Error).message} WHERE id = ${row.id}`;
-    }
-  }
-  return true;
+  return !!row;
 }
 
 /** Variation entre les deux derniers cours de clôture connus de chaque instrument. */
@@ -211,7 +219,8 @@ export async function checkAlerts(userId: number): Promise<string> {
       WHERE status = 'error'`;
     const accNames = new Map((await sql<{ id: number; name: string; platform: string }[]>`SELECT id, name, platform FROM accounts`).map((a) => [Number(a.id), `${a.platform === "trading212" ? "Trading 212" : "Bitpanda"} ${a.name}`]));
     const label = (job: string) => {
-      if (job === "prices") return "mise à jour des cours";
+      const named: Record<string, string> = { prices: "mise à jour des cours", pepites: "analyse des pépites du marché", opportunites: "cours des Opportunités du moment", analysis: "notes des actions" };
+      if (named[job]) return named[job];
       const m = /^sync-(history-)?(\d+)$/.exec(job);
       if (m) return `${m[1] ? "historique" : "synchronisation"} ${accNames.get(Number(m[2])) ?? `compte ${m[2]}`}`;
       return job;
@@ -226,7 +235,124 @@ export async function checkAlerts(userId: number): Promise<string> {
     }
   }
 
+  // 6. Alertes du marché.
+  try {
+    await checkMarketAlerts(userId, cfg, push, today);
+  } catch (e) {
+    console.warn("[alertes] marché :", (e as Error).message);
+  }
+
   return created.length ? `${created.length} nouvelle(s) alerte(s)` : "Aucune nouvelle alerte";
+}
+
+const fmtPrice = (n: number, cur: string | null) => {
+  try {
+    return n.toLocaleString("fr-FR", { style: "currency", currency: cur ?? "EUR", maximumFractionDigits: n >= 1 ? 2 : 6 });
+  } catch {
+    return `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${cur ?? ""}`;
+  }
+};
+
+async function checkMarketAlerts(userId: number, cfg: AlertConfig, push: (c: Candidate) => Promise<void>, today: string) {
+  // a. Fortes variations des indices, secteurs et cryptos.
+  if (cfg.marketMoves) {
+    const m = await marketSnapshot(userId);
+    for (const it of [...m.quotes.items, ...m.crypto.items]) {
+      if (it.changePct === null) continue;
+      const threshold = it.group === "indice" ? cfg.indexMovePct : it.group === "secteur" ? cfg.sectorMovePct : cfg.cryptoMovePct;
+      if (it.group === "crypto" && !it.held && !["BTC", "ETH"].includes(it.symbol)) continue;
+      if (Math.abs(it.changePct) < threshold) continue;
+      // Séance du jour (heure du cours) pour ne pas répéter l'alerte.
+      const day = it.time ? it.time.slice(0, 10) : today;
+      const what = it.group === "indice" ? "Indice" : it.group === "secteur" ? "Secteur" : "Crypto";
+      await push({
+        rule: "market-move",
+        key: `market-move:${it.symbol}:${day}:${it.changePct > 0 ? "up" : "down"}`,
+        title: `${it.changePct > 0 ? "📈" : "📉"} ${what} ${it.label} ${pct(it.changePct)}`,
+        message:
+          it.group === "crypto"
+            ? `Variation sur 24 h (source : CoinGecko, ${it.time ? new Date(it.time).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" }) : "heure inconnue"}). Seuil réglé : ${threshold} %.${it.held ? " Tu détiens cette crypto." : ""}`
+            : `Variation de la séance, mesurée sur l'ETF ${it.symbol} (source : Finnhub, ${it.time ? new Date(it.time).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" }) : "heure inconnue"}). Seuil réglé : ${threshold} %.`,
+      });
+    }
+  }
+
+  // b. Cours qui franchit ou approche une zone des Opportunités du moment.
+  if (cfg.priceZones) {
+    const o = await opportunitiesOverview(userId, 3);
+    for (const r of o.rows) {
+      if (!r.result || r.origin === "pepite") continue;
+      const x = r.result;
+      // Pas d'alerte sur un cours de plus de 5 jours.
+      if (Date.now() - Date.parse(x.lastDay) > 5 * 86_400_000) continue;
+      const z = (id: string) => x.zones.find((q) => q.id === id)?.price ?? null;
+      const sup = z("support");
+      const res = z("resistance");
+      const s200 = z("sma200");
+      const where = r.origin === "detenu" ? "détenu" : "liste de suivi";
+      const base = { rule: "price-zone" };
+      if (res !== null && x.last >= res)
+        await push({ ...base, key: `zone:${r.key}:high3m:${x.lastDay}`, title: `⬆️ ${r.name} au plus haut des 3 derniers mois`, message: `Clôture du ${x.lastDay} à ${fmtPrice(x.last, r.currency)} (${where}). Le scénario pessimiste est remis en cause. Source : ${r.source}.` });
+      else if (sup !== null && x.last <= sup)
+        await push({ ...base, key: `zone:${r.key}:low3m:${x.lastDay}`, title: `⬇️ ${r.name} au plus bas des 3 derniers mois`, message: `Clôture du ${x.lastDay} à ${fmtPrice(x.last, r.currency)} (${where}). Le scénario optimiste est remis en cause. Source : ${r.source}.` });
+      else {
+        if (sup !== null && x.last / sup - 1 <= 0.02)
+          await push({ ...base, key: `zone:${r.key}:near-low3m:${x.lastDay}`, title: `👀 ${r.name} proche de son plus bas des 3 mois`, message: `Clôture à ${fmtPrice(x.last, r.currency)}, à ${pct((x.last / sup - 1) * 100)} du plancher de ${fmtPrice(sup, r.currency)} (${where}).` });
+        if (res !== null && 1 - x.last / res <= 0.02)
+          await push({ ...base, key: `zone:${r.key}:near-high3m:${x.lastDay}`, title: `👀 ${r.name} proche de son plus haut des 3 mois`, message: `Clôture à ${fmtPrice(x.last, r.currency)}, à ${pct((x.last / res - 1) * 100)} du plafond de ${fmtPrice(res, r.currency)} (${where}).` });
+      }
+      if (s200 !== null) {
+        // Franchissement de la moyenne 200 séances entre les deux dernières clôtures.
+        const prev = r.chart.length >= 2 ? r.chart[r.chart.length - 2]!.close : null;
+        if (prev !== null && (prev - s200) * (x.last - s200) < 0)
+          await push({
+            ...base,
+            key: `zone:${r.key}:sma200:${x.lastDay}`,
+            title: `↕️ ${r.name} ${x.last > s200 ? "repasse au-dessus" : "passe sous"} sa moyenne 200 séances`,
+            message: `Clôture du ${x.lastDay} à ${fmtPrice(x.last, r.currency)}, moyenne 200 séances à ${fmtPrice(s200, r.currency)} (${where}). Indicateur de tendance de fond, pas un signal d'achat ou de vente.`,
+          });
+      }
+    }
+  }
+
+  // c. Nouvelles pépites (note d'au moins 60) depuis la dernière analyse.
+  if (cfg.newPepites) {
+    const [pep] = await sql<{ data: { year: number; rows?: Array<{ ticker: string | null; name: string; growth: number; result: { score: number | null } }> }; fetched_at: Date }[]>`
+      SELECT data, fetched_at FROM market_cache WHERE key = 'pepites:v1'`;
+    if (pep) {
+      const good = (pep.data.rows ?? []).filter((r) => r.ticker && (r.result.score ?? 0) >= 60);
+      const known = await getSetting<string[] | null>(userId, "alerts_known_pepites", null);
+      if (known === null) {
+        await setSetting(userId, "alerts_known_pepites", good.map((r) => r.ticker!)); // première fois : on mémorise sans alerter
+      } else {
+        const fresh = good.filter((r) => !known.includes(r.ticker!));
+        for (const r of fresh.slice(0, 10))
+          await push({
+            rule: "new-pepite",
+            key: `pepite:${r.ticker}:${pep.data.year}`,
+            title: `💎 Nouvelle pépite : ${r.name} (${r.ticker}), ${r.result.score}/100`,
+            message: `Chiffre d'affaires ${pct(r.growth * 100, 0)} sur l'exercice ${pep.data.year} (comptes officiels SEC, analyse du ${pep.fetched_at.toLocaleDateString("fr-FR")}). Une piste à étudier, pas une recommandation.`,
+          });
+        if (fresh.length) await setSetting(userId, "alerts_known_pepites", [...known, ...fresh.map((r) => r.ticker!)]);
+      }
+    }
+  }
+
+  // d. Introductions en Bourse dans les 7 prochains jours.
+  if (cfg.ipoSoon) {
+    const cal = await ipoCalendar(userId);
+    const limit = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    for (const r of cal.rows) {
+      if (!r.date || r.date < today || r.date > limit || !["expected", "priced"].includes(r.status)) continue;
+      const range = r.priceLow !== null ? (r.priceHigh !== null && r.priceHigh !== r.priceLow ? `${r.priceLow} – ${r.priceHigh} $` : `${r.priceLow} $`) : "prix non communiqué";
+      await push({
+        rule: "ipo-soon",
+        key: `ipo:${r.symbol ?? r.name}:${r.date}`,
+        title: `🚀 Introduction en Bourse le ${new Date(r.date).toLocaleDateString("fr-FR")} : ${r.name}`,
+        message: `${r.symbol ? `Symbole ${r.symbol}, ` : ""}${r.exchange ?? "place non précisée"}, ${range}. Source : ${cal.source}. Lis le prospectus avant toute décision.`,
+      });
+    }
+  }
 }
 
 export async function sendTest(userId: number): Promise<void> {

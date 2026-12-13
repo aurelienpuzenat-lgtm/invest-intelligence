@@ -31,7 +31,7 @@ const NAV = [
   { to: "/ipo", label: "Futures IPO" },
   { to: "/actualites", label: "Actualités" },
   { to: "/startups", label: "Startups" },
-  { to: "/alertes", label: "Alertes" },
+  { to: "/alertes", label: "Alertes du marché", badge: "alerts" },
   { to: "/assistant", label: "Assistant IA" },
   ...UPCOMING.map((u) => ({ to: `/${u.slug}`, label: u.title, phase: u.phase })),
   { to: "/parametres", label: "Paramètres" },
@@ -41,6 +41,13 @@ export default function App() {
   const qc = useQueryClient();
   const status = useQuery({ queryKey: ["auth"], queryFn: () => api<{ needsSetup: boolean; loggedIn: boolean; email: string | null }>("/api/auth/status") });
   const [menuOpen, setMenuOpen] = useState(false);
+  const unreadQ = useQuery({
+    queryKey: ["alerts-unread"],
+    queryFn: () => api<{ count: number }>("/api/alerts/unread"),
+    refetchInterval: 5 * 60_000,
+    enabled: !!status.data?.loggedIn,
+  });
+  const unread = unreadQ.data?.count ?? 0;
   const health = useQuery({ queryKey: ["health"], queryFn: () => api<{ version?: string }>("/api/health"), staleTime: Infinity });
 
   if (status.isLoading) return <div className="p-8 text-muted">Chargement…</div>;
@@ -75,6 +82,7 @@ export default function App() {
               }
             >
               <span>{n.label}</span>
+              {"badge" in n && unread > 0 && <span className="rounded-full bg-down px-1.5 py-0.5 text-[10px] font-semibold text-white">{unread > 99 ? "99+" : unread}</span>}
               {"phase" in n && <span className="rounded bg-bg px-1.5 py-0.5 text-[10px] text-muted">P{n.phase}</span>}
             </NavLink>
           ))}
