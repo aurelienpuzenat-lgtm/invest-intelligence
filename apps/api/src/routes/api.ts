@@ -15,6 +15,7 @@ import { syncAccount } from "../services/sync.js";
 import { cryptoOverview } from "../services/market.js";
 import { ipoCalendar } from "../services/ipo.js";
 import { flagsOverview } from "../services/flags.js";
+import { newsOverview, refreshCompanyNews } from "../services/news.js";
 import { analysisDetail, analysisOverview, refreshAnalysis } from "../services/analysis.js";
 import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
@@ -285,6 +286,16 @@ export async function apiRoutes(app: FastifyInstance) {
     const o = await flagsOverview(uid(req));
     if (o.hasKey && !o.refreshing && o.pendingStocks > 0) {
       void runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid(req)) }));
+      o.refreshing = true;
+    }
+    return o;
+  });
+
+  // ---------- Actualités ----------
+  app.get("/api/news", async (req) => {
+    const o = await newsOverview(uid(req));
+    if (o.hasKey && !o.refreshing && o.needsRefresh) {
+      void runJob("news", async () => ({ result: null, message: await refreshCompanyNews(uid(req)) }));
       o.refreshing = true;
     }
     return o;

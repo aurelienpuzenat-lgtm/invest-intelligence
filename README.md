@@ -104,6 +104,10 @@ Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et c
 
 Constats chiffrés sur tes actions, ta liste de suivi et tes cryptos détenues : pertes, chiffre d'affaires en baisse, dette élevée, trésorerie tendue, dividende supérieur au bénéfice, forte baisse du cours, forte volatilité ; pour les cryptos, écart au record, faible liquidité, chute récente, absence de plafond d'émission. Chaque signal affiche la valeur, le seuil, la source et la date. Ce n'est pas une recommandation de vente : c'est un point à vérifier.
 
+## Actualités
+
+Les articles des 7 derniers jours sur les entreprises que tu détiens ou suis, plus l'actualité générale des marchés et des cryptos (source : Finnhub, même clé gratuite). Chaque article affiche son média, sa date et un lien vers le site d'origine. Articles surtout en anglais ; couverture surtout américaine.
+
 ## Futures introductions en Bourse
 
 Calendrier des introductions des 30 derniers jours et des 3 prochains mois (source : Finnhub, même clé gratuite que l'analyse des actions), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine.
@@ -120,7 +124,7 @@ Calendrier des introductions des 30 derniers jours et des 3 prochains mois (sour
 ## Prochaines phases
 
 2. Suite : pépites, actions à éviter, notation sur 100.
-3. Startups, actualités, alertes par e-mail.
+3. Startups, pépites du marché, alertes par e-mail.
 4. Assistant IA (Groq gratuit par défaut).
 
 ## Développement

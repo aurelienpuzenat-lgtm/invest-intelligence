@@ -174,3 +174,11 @@ export interface FlagRow {
   status: "ok" | "pending" | "no-data"; reason: string | null; source: string; fetchedAt: string | null;
 }
 export interface FlagsResponse { hasKey: boolean; refreshing: boolean; stocks: FlagRow[]; cryptos: FlagRow[]; cryptoError: string | null; pendingStocks: number }
+
+export interface NewsItem { id: string; headline: string; summary: string; source: string; url: string; datetime: string; related: string | null }
+interface NewsFeed { items: NewsItem[]; fetchedAt: string | null; stale: boolean; error: string | null }
+export interface NewsResponse {
+  hasKey: boolean; refreshing: boolean; needsRefresh: boolean; source: string;
+  companies: Array<{ symbol: string; name: string; held: boolean; items: NewsItem[]; fetchedAt: string | null }>;
+  market: NewsFeed | null; crypto: NewsFeed | null;
+}
