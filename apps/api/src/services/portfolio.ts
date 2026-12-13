@@ -195,11 +195,13 @@ export async function computeDashboard(userId: number) {
 
   // Seuils du profil : signalements factuels, pas des recommandations.
   const warnings: string[] = [];
+  const pctFr = (x: number) => (x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
   for (const p of positions) {
-    if (p.weight * 100 > profile.maxLinePct) warnings.push(`${p.name} pèse ${(p.weight * 100).toFixed(1)} % du portefeuille (seuil réglé : ${profile.maxLinePct} %).`);
+    // Un ETF diversifié n'est pas une ligne concentrée : seuil par ligne appliqué aux titres individuels.
+    if (p.assetClass !== "etf" && p.weight * 100 > profile.maxLinePct) warnings.push(`${p.name} pèse ${pctFr(p.weight)} % du portefeuille (seuil réglé : ${profile.maxLinePct} %).`);
   }
   const cryptoShare = positions.filter((p) => p.assetClass === "crypto").reduce((s, p) => s + p.weight, 0);
-  if (cryptoShare * 100 > profile.maxCryptoPct) warnings.push(`Les cryptomonnaies représentent ${(cryptoShare * 100).toFixed(1)} % du portefeuille (seuil réglé : ${profile.maxCryptoPct} %).`);
+  if (cryptoShare * 100 > profile.maxCryptoPct) warnings.push(`Les cryptomonnaies représentent ${pctFr(cryptoShare)} % du portefeuille (seuil réglé : ${profile.maxCryptoPct} %).`);
 
   const jobs = await sql<{ job: string; started_at: Date; status: string; message: string | null }[]>`
     SELECT DISTINCT ON (job) job, started_at, status, message FROM job_runs ORDER BY job, started_at DESC`;

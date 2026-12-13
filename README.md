@@ -1,0 +1,98 @@
+# Invest Intelligence
+
+Plateforme personnelle de suivi d'investissements (Trading 212 + Bitpanda), installée **sur ton ordinateur**.
+Coût : 0 €/mois. Tes données restent chez toi.
+
+> Outil d'information uniquement. Rien ici n'est un conseil en investissement personnalisé.
+> Les performances passées ne préjugent pas des performances futures.
+
+## Phase 1 : ce qui fonctionne
+
+- Tableau de bord : valeur totale, montant investi, plus ou moins-value, performance sur 24 h, 7 j, 1 mois, 3 mois, 6 mois, 1 an, 3 ans et depuis l'origine, graphique de l'évolution, répartition par classe d'actif, plateforme, pays et devise, alertes de concentration.
+- Portefeuille : comptes, import CSV Trading 212 et Bitpanda (avec aperçu avant import et suppression des doublons), positions, source de prix modifiable par ligne.
+- Clés API en lecture seule (facultatif) : synchronisation automatique Trading 212 et Bitpanda toutes les 30 minutes.
+- Cours de clôture gratuits : Twelve Data (actions, ETF), CoinGecko (crypto), BCE (taux de change).
+- Paramètres : profil, seuils d'alerte, clés des fournisseurs de données, historique des tâches, export de toutes tes données (RGPD).
+
+Chaque prix affiché indique sa source et sa date. Quand un cours manque, l'application l'indique et le marque « estimé » au lieu de l'inventer.
+
+## Installation (une seule fois)
+
+1. **Installe Docker Desktop** : https://www.docker.com/products/docker-desktop/ (Windows, Mac ou Linux), puis lance-le.
+2. **Récupère le code** :
+   - avec Git : `git clone https://github.com/aurelienpuzenat-lgtm/invest-intelligence.git`
+   - ou sur GitHub : bouton vert **Code** puis **Download ZIP**, et décompresse le dossier.
+3. **Crée le fichier de configuration** : dans le dossier, copie `.env.example` et renomme la copie en `.env`.
+   Ouvre `.env` et remplace `change-moi-par-un-mot-de-passe-long` par un mot de passe long, **uniquement avec des lettres et des chiffres**.
+4. **Démarre l'application** : ouvre un terminal dans le dossier et tape :
+   ```
+   docker compose up -d
+   ```
+   Le premier démarrage prend quelques minutes (construction de l'image).
+5. Ouvre **http://localhost:8080** et crée ton compte local (e-mail + mot de passe de l'application, pas celui de ton courtier).
+
+L'application n'est accessible que depuis ton ordinateur. Elle redémarre toute seule avec Docker Desktop.
+
+### Commandes utiles
+
+| Action | Commande |
+|---|---|
+| Arrêter | `docker compose down` |
+| Mettre à jour | `git pull` puis `docker compose up -d --build` |
+| Voir les journaux | `docker compose logs -f app` |
+| Sauvegarder la base | `docker compose exec db pg_dump -U invest invest > sauvegarde.sql` |
+| Restaurer | `docker compose exec -T db psql -U invest invest < sauvegarde.sql` |
+
+**Important** : la clé de chiffrement de tes clés API est dans le volume Docker `app-data`. Ne supprime pas les volumes (`docker compose down -v`) sauf si tu veux tout effacer.
+
+## Premiers pas
+
+### 1. Clés gratuites pour les cours (Paramètres > Fournisseurs de données)
+
+- **Twelve Data** (actions et ETF) : crée un compte gratuit sur https://twelvedata.com, puis copie ta clé API depuis ton espace. Limite gratuite : 800 requêtes par jour, largement suffisant.
+- **CoinGecko** (crypto, facultatif) : compte « Demo » gratuit sur https://www.coingecko.com/en/api. Sans clé, l'API publique est utilisée avec des limites plus strictes.
+
+Les cours sont mis à jour à 23 h et 7 h (heure de Paris), et au démarrage. Tu peux aussi cliquer sur « Mettre à jour les cours ».
+
+### 2. Importer tes transactions (CSV)
+
+- **Trading 212** : application ou site > Menu > Historique > icône d'export > choisis la période (12 mois max par export, fais-en plusieurs si besoin) > télécharge le CSV.
+- **Bitpanda** : Web > Historique / Transactions > Exporter > CSV.
+
+Dans l'application : Portefeuille > crée un compte > « Importer un CSV ». Un aperçu s'affiche avant l'import. Réimporter un même fichier ne crée pas de doublon.
+
+### 3. Synchronisation automatique (facultatif)
+
+Ne donne **jamais** ton mot de passe de courtier. Utilise une clé API en lecture seule :
+
+- **Trading 212** : Paramètres > API (Beta) > Générer une clé. Coche uniquement les permissions de lecture (compte, portefeuille, historique). Ne coche aucune permission d'ordres. Copie la clé et le secret.
+- **Bitpanda** : Paramètres > Clé API > Nouvelle clé, avec uniquement la permission « Lecture ».
+
+Les clés sont chiffrées (AES-256-GCM) avant d'être enregistrées.
+
+## Limites connues (phase 1)
+
+- La lecture des API Trading 212 et Bitpanda suit leur documentation officielle mais n'a pas encore été testée avec de vrais comptes. Si quelque chose ne va pas, l'import CSV reste la référence.
+- Bitpanda : l'API donne les soldes actuels, l'historique vient du CSV.
+- Les liquidités (cash non investi) ne sont pas encore comptées dans la valeur totale.
+- Pas encore de double authentification sur le compte local.
+- Les secteurs d'activité arrivent en phase 2 (tu peux les saisir à la main par ligne).
+- Données gratuites = cours de clôture, pas de temps réel.
+
+## Prochaines phases
+
+2. Marchés : pépites, actions à éviter, notation sur 100, actualités sourcées.
+3. Alertes Telegram et e-mail, futures IPO, startups.
+4. Assistant IA (Groq gratuit par défaut).
+
+## Développement
+
+Node 22 et pnpm 10 :
+
+```
+pnpm install
+pnpm build
+pnpm test
+```
+
+Structure : `packages/core` (calculs, import CSV), `apps/api` (Fastify + PostgreSQL), `apps/web` (React + Vite).
