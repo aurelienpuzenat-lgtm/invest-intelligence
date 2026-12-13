@@ -108,6 +108,10 @@ Constats chiffrés sur tes actions, ta liste de suivi et tes cryptos détenues :
 
 Les articles des 7 derniers jours sur les entreprises que tu détiens ou suis, plus l'actualité générale des marchés et des cryptos (source : Finnhub, même clé gratuite). Chaque article affiche son média, sa date et un lien vers le site d'origine. Articles surtout en anglais ; couverture surtout américaine.
 
+## Startups
+
+Levées de fonds annoncées par les startups, repérées automatiquement dans les flux RSS publics de médias spécialisés : Maddyness (France), EU-Startups (Europe), TechCrunch Venture (monde). Le montant cité dans l'article est affiché tel quel. Tu peux suivre des mots-clés (nom de startup, secteur). Un guide explique comment un particulier peut investir dans une startup (financement participatif agréé, FCPI/FIP, business angels, sociétés cotées de capital-investissement) et les risques, avec les liens de vérification de l'AMF et de l'ESMA. Aucune clé nécessaire.
+
 ## Futures introductions en Bourse
 
 Calendrier des introductions des 30 derniers jours et des 3 prochains mois (source : Finnhub, même clé gratuite que l'analyse des actions), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine.
@@ -124,7 +128,7 @@ Calendrier des introductions des 30 derniers jours et des 3 prochains mois (sour
 ## Prochaines phases
 
 2. Suite : pépites, actions à éviter, notation sur 100.
-3. Startups, pépites du marché, alertes par e-mail.
+3. Pépites du marché, alertes par e-mail.
 4. Assistant IA (Groq gratuit par défaut).
 
 ## Développement

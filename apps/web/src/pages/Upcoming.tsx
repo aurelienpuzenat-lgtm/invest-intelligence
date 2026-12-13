@@ -2,7 +2,6 @@ export interface UpcomingItem { slug: string; title: string; phase: number; text
 
 export const UPCOMING: UpcomingItem[] = [
   { slug: "pepites", title: "Pépites du marché", phase: 2, text: "Détection des petites et moyennes capitalisations prometteuses, notées sur 100 à partir des publications officielles (SEC, AMF)." },
-  { slug: "startups", title: "Startups prometteuses", phase: 3, text: "Suivi des startups non cotées et des levées de fonds, avec l'accessibilité réelle aux particuliers." },
   { slug: "opportunites", title: "Opportunités du moment", phase: 2, text: "Scénarios optimiste, central et pessimiste, zones de prix à surveiller et conditions d'invalidation." },
   { slug: "assistant", title: "Assistant IA", phase: 4, text: "Questions sur ton portefeuille. Gratuit via Groq (données publiques) ou modèle local pour tes données privées." },
 ];

@@ -9,3 +9,4 @@ export * from "./portfolio/performance.js";
 export * from "./geo.js";
 export * from "./analysis/score.js";
 export * from "./analysis/flags.js";
+export * from "./news/rss.js";

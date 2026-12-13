@@ -182,3 +182,10 @@ export interface NewsResponse {
   companies: Array<{ symbol: string; name: string; held: boolean; items: NewsItem[]; fetchedAt: string | null }>;
   market: NewsFeed | null; crypto: NewsFeed | null;
 }
+
+export interface StartupNews { feed: string; scope: string; title: string; link: string; published: string | null; summary: string; fundraising: boolean; amount: string | null }
+export interface StartupsResponse {
+  keywords: string[];
+  feeds: Array<{ id: string; name: string; scope: string; url: string; fetchedAt: string | null; stale: boolean; error: string | null; count: number }>;
+  items: StartupNews[];
+}

@@ -16,6 +16,7 @@ import { cryptoOverview } from "../services/market.js";
 import { ipoCalendar } from "../services/ipo.js";
 import { flagsOverview } from "../services/flags.js";
 import { newsOverview, refreshCompanyNews } from "../services/news.js";
+import { setStartupKeywords, startupsOverview } from "../services/startups.js";
 import { analysisDetail, analysisOverview, refreshAnalysis } from "../services/analysis.js";
 import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
@@ -299,6 +300,15 @@ export async function apiRoutes(app: FastifyInstance) {
       o.refreshing = true;
     }
     return o;
+  });
+
+  // ---------- Startups (levées de fonds, flux RSS de médias spécialisés) ----------
+  app.get("/api/startups", async (req) => startupsOverview(uid(req)));
+
+  app.put("/api/startups/keywords", async (req, reply) => {
+    const body = z.object({ keywords: z.array(z.string().max(60)).max(50) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Liste invalide" });
+    return { keywords: await setStartupKeywords(uid(req), body.data.keywords) };
   });
 
   // ---------- Calendrier des introductions en Bourse ----------
