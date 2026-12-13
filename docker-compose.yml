@@ -1,3 +1,6 @@
+# Nom fixe : les données (volumes) restent les mêmes quel que soit le nom du dossier téléchargé.
+name: invest-intelligence-main
+
 # Lancement : docker compose up -d   puis ouvrir http://localhost:8080
 services:
   db:

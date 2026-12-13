@@ -25,7 +25,15 @@ export async function buildServer() {
   app.get("/api/health", async () => ({ ok: true, version: APP_VERSION }));
 
   if (existsSync(config.webDist)) {
-    await app.register(fastifyStatic, { root: config.webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: config.webDist,
+      wildcard: false,
+      // index.html jamais mis en cache : une mise à jour est visible dès le rechargement de la page.
+      setHeaders: (res, path) => {
+        if (path.endsWith(".html")) res.setHeader("cache-control", "no-cache");
+        else if (path.includes("/assets/")) res.setHeader("cache-control", "public, max-age=31536000, immutable");
+      },
+    });
     // Application monopage : toute route non-API renvoie index.html.
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith("/api/")) return reply.code(404).send({ error: "Introuvable" });
