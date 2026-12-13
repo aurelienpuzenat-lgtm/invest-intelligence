@@ -1,3 +1,4 @@
+import { APP_VERSION } from "./version.js";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
@@ -21,7 +22,7 @@ export async function buildServer() {
   });
   await app.register(authPlugin);
   await app.register(apiRoutes);
-  app.get("/api/health", async () => ({ ok: true }));
+  app.get("/api/health", async () => ({ ok: true, version: APP_VERSION }));
 
   if (existsSync(config.webDist)) {
     await app.register(fastifyStatic, { root: config.webDist, wildcard: false });

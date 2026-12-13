@@ -23,6 +23,7 @@ export default function App() {
   const qc = useQueryClient();
   const status = useQuery({ queryKey: ["auth"], queryFn: () => api<{ needsSetup: boolean; loggedIn: boolean; email: string | null }>("/api/auth/status") });
   const [menuOpen, setMenuOpen] = useState(false);
+  const health = useQuery({ queryKey: ["health"], queryFn: () => api<{ version?: string }>("/api/health"), staleTime: Infinity });
 
   if (status.isLoading) return <div className="p-8 text-muted">Chargement…</div>;
   if (status.isError) return <div className="p-8 text-down">Serveur injoignable. Vérifie que l'application est démarrée.</div>;
@@ -63,6 +64,7 @@ export default function App() {
         <div className="border-t border-line px-5 py-4 text-xs text-muted">
           <div className="truncate">{status.data.email}</div>
           <button className="mt-2 underline hover:text-text" onClick={logout}>Se déconnecter</button>
+          <div className="mt-2">Version {health.data?.version ?? "0.1 (ancienne)"}</div>
         </div>
       </aside>
       <main className="min-w-0 flex-1">

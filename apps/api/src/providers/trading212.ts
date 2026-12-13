@@ -19,8 +19,9 @@ function auth(c: T212Creds): Record<string, string> {
   return { Authorization: `Basic ${Buffer.from(`${c.key}:${c.secret}`).toString("base64")}` };
 }
 
-async function summary(c: T212Creds) {
-  return getJson<{ currency?: string; totalValue?: number; id?: number }>("Trading 212", `${baseOf(c.env)}/equity/account/summary`, auth(c));
+/** Test de connexion sur /equity/positions (limite : 1 requête par seconde, contre 1 toutes les 5 s pour /account/summary). */
+async function probe(c: T212Creds) {
+  return getJson<unknown[]>("Trading 212", `${baseOf(c.env)}/equity/positions`, auth(c));
 }
 
 /**
@@ -35,14 +36,16 @@ export async function t212Detect(key: string, secret: string | null): Promise<T2
   if (secret) tries.push({ key: secret, secret: key, env: "live" }, { key: secret, secret: key, env: "demo" });
   let last: unknown = null;
   const statuses = new Set<number>();
+  const details: string[] = [];
   for (const c of tries) {
     try {
-      await summary(c);
+      await probe(c);
       return c;
     } catch (e) {
       last = e;
       if (e instanceof ProviderError && e.status) {
         statuses.add(e.status);
+        details.push(`${c.env === "live" ? "réel" : "démo"}${c.key === key ? "" : " (clé/secret inversés)"} : HTTP ${e.status}`);
         if (e.status === 429) break;
       } else break; // réseau : inutile d'insister
     }
@@ -51,8 +54,8 @@ export async function t212Detect(key: string, secret: string | null): Promise<T2
   if (statuses.has(403) || statuses.has(401)) {
     throw new ProviderError(
       "Trading 212",
-      "clé refusée (compte réel et démo testés). Vérifie : 1) que tu as copié la clé ET le secret affichés à la création " +
-        "(le secret n'est montré qu'une fois, sinon recrée une clé) ; 2) que la clé a la permission « Account data » ; " +
+      `clé refusée [${details.join(" ; ")}]. Vérifie : 1) que tu as copié la clé ET le secret affichés à la création ` +
+        "(le secret n'est montré qu'une fois, sinon recrée une clé) ; 2) que la clé a les permissions « Account data » et « Portfolio » ; " +
         "3) qu'aucune restriction d'adresse IP n'est activée sur la clé ; 4) qu'elle a été créée depuis ton compte Invest ou ISA (pas CFD).",
       [...statuses].includes(403) ? 403 : 401,
     );
