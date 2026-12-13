@@ -69,7 +69,19 @@ Ne donne **jamais** ton mot de passe de courtier. Utilise une clé API en lectur
 
 Les clés sont chiffrées (AES-256-GCM) avant d'être enregistrées.
 
-## Limites connues (phase 1)
+## Phase 2 (en cours)
+
+- **Cryptomonnaies** : les 100 premières cryptos par capitalisation en euros (cours, variations 1 h à 30 j, capitalisation, volume, écart au plus haut historique, courbe 7 jours), données globales du marché, cryptos les plus recherchées, et tes cryptos signalées « détenue ». Source : CoinGecko, avec la date de chaque donnée. Données mises en cache 10 minutes.
+- **Alertes** : variation du portefeuille sur 24 h, forte variation d'une position, dépassement de tes seuils de concentration, échec d'une synchronisation, résumé quotidien. Affichées dans l'application et, si tu veux, envoyées sur Telegram (gratuit). Par défaut, aucun montant en euros n'est envoyé sur Telegram.
+
+### Configurer Telegram
+
+1. Dans Telegram, ouvre **@BotFather**, envoie `/newbot`, choisis un nom puis un identifiant finissant par « bot ».
+2. Copie le jeton donné par BotFather dans **Alertes › Telegram** et clique sur « Enregistrer ».
+3. Ouvre ton bot dans Telegram et envoie-lui `/start`.
+4. Clique sur « Détecter ma conversation », puis sur « Envoyer un test ».
+
+## Limites connues
 
 - La lecture des API Trading 212 et Bitpanda suit leur documentation officielle mais n'a pas encore été testée avec de vrais comptes. Si quelque chose ne va pas, l'import CSV reste la référence.
 - Bitpanda : l'API donne les soldes actuels, l'historique vient du CSV.
@@ -80,8 +92,8 @@ Les clés sont chiffrées (AES-256-GCM) avant d'être enregistrées.
 
 ## Prochaines phases
 
-2. Marchés : pépites, actions à éviter, notation sur 100, actualités sourcées.
-3. Alertes Telegram et e-mail, futures IPO, startups.
+2. Suite : pépites, actions à éviter, notation sur 100.
+3. Futures IPO, startups, actualités, alertes par e-mail.
 4. Assistant IA (Groq gratuit par défaut).
 
 ## Développement

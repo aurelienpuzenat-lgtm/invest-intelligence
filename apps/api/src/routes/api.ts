@@ -12,6 +12,9 @@ import { computeDashboard, computeHistory } from "../services/portfolio.js";
 import { updatePrices } from "../services/prices.js";
 import { DEFAULT_PROFILE, getSetting, PROVIDERS, providerKeyStatus, setProviderKey, setSetting } from "../services/settings.js";
 import { syncAccount } from "../services/sync.js";
+import { cryptoOverview } from "../services/market.js";
+import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
+import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
 
 const PERIODS = ["1D", "7D", "1M", "3M", "6M", "1Y", "3Y", "ALL"] as const;
 
@@ -201,6 +204,94 @@ export async function apiRoutes(app: FastifyInstance) {
   app.get("/api/jobs", async () =>
     sql`SELECT job, started_at, finished_at, status, message FROM job_runs ORDER BY started_at DESC LIMIT 30`,
   );
+
+  // ---------- Marché crypto (CoinGecko) ----------
+  app.get("/api/crypto", async (req, reply) => {
+    const force = (req.query as { force?: string }).force === "1";
+    try {
+      return await cryptoOverview(uid(req), force);
+    } catch (e) {
+      return reply.code(502).send({ error: `Données crypto indisponibles : ${(e as Error).message}` });
+    }
+  });
+
+  // ---------- Alertes ----------
+  const alertSchema = z.object({
+    enabled: z.boolean(),
+    hideAmounts: z.boolean(),
+    portfolioMovePct: z.number().min(0.5).max(50),
+    positionMovePct: z.number().min(1).max(90),
+    concentration: z.boolean(),
+    jobErrors: z.boolean(),
+    dailySummary: z.boolean(),
+    dailySummaryHour: z.number().int().min(0).max(23),
+  });
+
+  app.get("/api/alerts", async (req) => ({
+    config: await getAlertConfig(uid(req)),
+    telegramToken: await telegramTokenMasked(uid(req)),
+    events: await sql`SELECT id, rule, title, message, sent_via, send_error, created_at FROM alert_events
+      WHERE user_id = ${uid(req)} ORDER BY created_at DESC LIMIT 100`,
+  }));
+
+  app.put("/api/alerts/config", async (req, reply) => {
+    const body = alertSchema.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Réglages invalides" });
+    const cur = await getAlertConfig(uid(req));
+    await setAlertConfig(uid(req), { ...cur, ...body.data });
+    return { ok: true };
+  });
+
+  app.put("/api/alerts/telegram-token", async (req, reply) => {
+    const body = z.object({ token: z.string().trim().max(200).nullable() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Jeton invalide" });
+    const cur = await getAlertConfig(uid(req));
+    if (!body.data.token) {
+      await setTelegramToken(uid(req), null);
+      await setAlertConfig(uid(req), { ...cur, telegramChatId: null, telegramChatName: null });
+      return { ok: true };
+    }
+    if (!/^\d+:[\w-]{20,}$/.test(body.data.token)) return reply.code(400).send({ error: "Ce n'est pas un jeton de bot Telegram (format attendu : 123456789:ABC…)." });
+    try {
+      const me = await telegramGetMe(body.data.token);
+      await setTelegramToken(uid(req), body.data.token);
+      await setAlertConfig(uid(req), { ...cur, telegramChatId: null, telegramChatName: null });
+      return { ok: true, bot: me.username };
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/alerts/telegram-detect", async (req, reply) => {
+    const token = await getTelegramToken(uid(req));
+    if (!token) return reply.code(400).send({ error: "Enregistre d'abord le jeton du bot." });
+    try {
+      const chat = await telegramFindChat(token);
+      if (!chat) return reply.code(404).send({ error: "Aucun message reçu : ouvre ton bot dans Telegram, envoie /start, puis réessaie." });
+      const cur = await getAlertConfig(uid(req));
+      await setAlertConfig(uid(req), { ...cur, telegramChatId: String(chat.id), telegramChatName: chat.name });
+      return { ok: true, name: chat.name };
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/alerts/test", async (req, reply) => {
+    try {
+      await sendTest(uid(req));
+      return { ok: true };
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/alerts/check", async (req, reply) => {
+    try {
+      return { message: await checkAlerts(uid(req)) };
+    } catch (e) {
+      return reply.code(500).send({ error: (e as Error).message });
+    }
+  });
 
   // ---------- Paramètres ----------
   app.get("/api/settings", async (req) => ({

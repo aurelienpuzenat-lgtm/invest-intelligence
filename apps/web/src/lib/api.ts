@@ -105,3 +105,33 @@ export interface Profile {
   maxCryptoPct: number;
   maxSpeculativePct: number;
 }
+
+export interface CoinRow {
+  id: string; symbol: string; name: string; image: string | null; rank: number | null; price: number | null;
+  marketCap: number | null; volume24h: number | null; change1h: number | null; change24h: number | null; change7d: number | null;
+  change30d: number | null; change1y: number | null; ath: number | null; athChangePct: number | null; athDate: string | null;
+  circulatingSupply: number | null; maxSupply: number | null; sparkline: number[]; lastUpdated: string | null; held: boolean;
+}
+
+interface Fresh { fetchedAt: string | null; stale: boolean; error: string | null }
+
+export interface CryptoOverview {
+  source: string;
+  hasKey: boolean;
+  markets: Fresh & { coins: CoinRow[] };
+  global: Fresh & {
+    data: { totalMarketCapEur: number | null; totalVolumeEur: number | null; marketCapChange24h: number | null; btcDominance: number | null; ethDominance: number | null; activeCryptos: number | null } | null;
+  };
+  trending: Fresh & { coins: Array<{ id: string; symbol: string; name: string; rank: number | null; thumb: string | null; change24h: number | null }> };
+}
+
+export interface AlertConfig {
+  enabled: boolean; telegramChatId: string | null; telegramChatName: string | null; hideAmounts: boolean;
+  portfolioMovePct: number; positionMovePct: number; concentration: boolean; jobErrors: boolean; dailySummary: boolean; dailySummaryHour: number;
+}
+
+export interface AlertsResponse {
+  config: AlertConfig;
+  telegramToken: string | null;
+  events: Array<{ id: number; rule: string; title: string; message: string; sent_via: string | null; send_error: string | null; created_at: string }>;
+}
