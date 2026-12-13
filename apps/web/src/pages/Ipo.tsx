@@ -1,0 +1,177 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { api, type IpoResponse, type IpoRow } from "../lib/api";
+import { fmtDate, fmtDateTime } from "../lib/format";
+
+const STATUS: Record<IpoRow["status"], { label: string; hint: string; cls: string }> = {
+  priced: { label: "Prix fixé", hint: "Le prix d'introduction a été fixé : l'opération est confirmée ou déjà réalisée.", cls: "bg-up/15 text-up" },
+  expected: { label: "Date annoncée", hint: "Une date est annoncée, mais elle peut encore être décalée ou annulée.", cls: "bg-accent/15 text-accent" },
+  filed: { label: "Dossier déposé", hint: "L'entreprise a déposé son dossier auprès du régulateur. La date n'est pas fixée.", cls: "bg-warn/15 text-warn" },
+  withdrawn: { label: "Retirée", hint: "L'entreprise a renoncé à son introduction, au moins pour l'instant.", cls: "bg-down/15 text-down" },
+  other: { label: "Statut inconnu", hint: "Statut non précisé par la source.", cls: "bg-panel2 text-muted" },
+};
+
+const usd = (n: number | null, d = 2) => (n === null ? "–" : `${n.toLocaleString("fr-FR", { maximumFractionDigits: d })} $`);
+const big = (n: number | null) => (n === null ? "–" : n >= 1e9 ? `${(n / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} Md $` : `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M $`);
+const priceRange = (r: IpoRow) => (r.priceLow === null ? "Non communiqué" : r.priceLow === r.priceHigh ? usd(r.priceLow) : `${usd(r.priceLow)} à ${usd(r.priceHigh)}`);
+/** Montant levé publié, sinon estimé (milieu de fourchette × nombre d'actions), préfixé de « ≈ ». */
+const raised = (r: IpoRow) => {
+  if (r.totalValue !== null) return big(r.totalValue);
+  if (r.priceLow === null || r.priceHigh === null || r.shares === null) return "–";
+  return `≈ ${big(((r.priceLow + r.priceHigh) / 2) * r.shares)}`;
+};
+const today = () => new Date().toISOString().slice(0, 10);
+
+export default function IpoPage() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["ipo"], queryFn: () => api<IpoResponse>("/api/ipo") });
+  const [tab, setTab] = useState<"upcoming" | "recent">("upcoming");
+  const [status, setStatus] = useState<string>("");
+  const [exchange, setExchange] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<IpoRow | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      qc.setQueryData(["ipo"], await api<IpoResponse>("/api/ipo?force=1"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rows = useMemo(() => {
+    const all = q.data?.rows ?? [];
+    const t = today();
+    const s = search.trim().toLowerCase();
+    return all
+      .filter((r) => (tab === "upcoming" ? (r.date ?? "9999") >= t : (r.date ?? "") < t))
+      .filter((r) => !status || r.status === status)
+      .filter((r) => !exchange || r.exchange === exchange)
+      .filter((r) => !s || r.name.toLowerCase().includes(s) || (r.symbol ?? "").toLowerCase().includes(s))
+      .sort((a, b) => (tab === "upcoming" ? 1 : -1) * (a.date ?? "").localeCompare(b.date ?? ""));
+  }, [q.data, tab, status, exchange, search]);
+  const exchanges = useMemo(() => [...new Set((q.data?.rows ?? []).map((r) => r.exchange).filter(Boolean) as string[])].sort(), [q.data]);
+
+  if (q.isLoading) return <div className="text-muted">Chargement du calendrier…</div>;
+  if (q.isError) return <div className="card text-down">{(q.error as Error).message}</div>;
+  const d = q.data!;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Futures introductions en Bourse</h1>
+          <p className="max-w-3xl text-sm text-muted">
+            Les entreprises qui s'apprêtent à entrer en Bourse, avec leur statut, la date et la fourchette de prix annoncées.
+            Une introduction est souvent très volatile les premiers jours, et les particuliers n'y ont pas toujours accès au prix d'introduction.
+          </p>
+        </div>
+        {d.hasKey && <button className="btn-ghost" disabled={busy} onClick={refresh}>{busy ? "Actualisation…" : "Actualiser"}</button>}
+      </div>
+
+      {!d.hasKey ? (
+        <div className="card border-warn/40 text-sm text-muted">
+          Ce calendrier utilise ta clé Finnhub gratuite. Ajoute-la dans <Link className="underline" to="/parametres">Paramètres › Fournisseurs de données</Link>.
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg border border-line p-0.5">
+              {(["upcoming", "recent"] as const).map((t) => (
+                <button key={t} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? "bg-panel2 text-text" : "text-muted"}`} onClick={() => setTab(t)}>
+                  {t === "upcoming" ? "À venir (3 mois)" : "Récentes (30 jours)"}
+                </button>
+              ))}
+            </div>
+            <input className="input max-w-xs" placeholder="Rechercher une entreprise" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <select className="input max-w-[12rem]" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Tous les statuts</option>
+              {Object.entries(STATUS).filter(([k]) => k !== "other").map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+            <select className="input max-w-[12rem]" value={exchange} onChange={(e) => setExchange(e.target.value)}>
+              <option value="">Toutes les places</option>
+              {exchanges.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </div>
+
+          <div className="card overflow-x-auto">
+            <table className="data">
+              <thead>
+                <tr><th>Date</th><th>Entreprise</th><th>Place</th><th>Statut</th><th className="text-right">Prix annoncé</th><th className="text-right">Montant levé</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={`${r.name}-${r.date}-${i}`} className="cursor-pointer hover:bg-panel2" onClick={() => setSelected(r)}>
+                    <td className="whitespace-nowrap">{r.date ? fmtDate(r.date) : "Non fixée"}</td>
+                    <td><span className="font-medium">{r.name}</span>{r.symbol && <span className="text-muted"> {r.symbol}</span>}</td>
+                    <td className="text-muted">{r.exchange ?? "–"}</td>
+                    <td><span className={`rounded px-1.5 py-0.5 text-xs ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{priceRange(r)}</td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{raised(r)}</td>
+                  </tr>
+                ))}
+                {rows.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-muted">Aucune introduction dans cette sélection.</td></tr>}
+              </tbody>
+            </table>
+            <p className={`mt-2 text-xs ${d.stale ? "text-warn" : "text-muted"}`}>
+              Source : {d.source}, période du {fmtDate(d.from)} au {fmtDate(d.to)}, données du {fmtDateTime(d.fetchedAt)}.
+              {d.stale && d.error ? ` Actualisation impossible (${d.error}), dernières données connues affichées.` : ""}
+              {" "}Couverture surtout américaine (Nasdaq, NYSE) : les introductions européennes peuvent manquer. Montants en dollars ; « ≈ » = estimation (milieu de fourchette × nombre d'actions).
+            </p>
+          </div>
+        </>
+      )}
+
+      {selected && <IpoPanel r={selected} source={d.source} fetchedAt={d.fetchedAt} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string; fetchedAt: string | null; onClose: () => void }) {
+  const st = STATUS[r.status];
+  const edgar = `https://www.sec.gov/cgi-bin/browse-edgar?company=${encodeURIComponent(r.name)}&type=S-1&dateb=&owner=include&count=40`;
+  const mid = r.priceLow !== null && r.priceHigh !== null ? (r.priceLow + r.priceHigh) / 2 : null;
+  const valueEstimate = r.totalValue ?? (mid !== null && r.shares !== null ? mid * r.shares : null);
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={onClose}>
+      <div className="h-full w-full max-w-md overflow-y-auto border-l border-line bg-panel p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">{r.name}</h2>
+            <div className="text-xs text-muted">{r.symbol ? `Symbole prévu : ${r.symbol}` : "Symbole non communiqué"}{r.exchange ? ` · ${r.exchange}` : ""}</div>
+          </div>
+          <button className="text-muted" onClick={onClose} aria-label="Fermer">✕</button>
+        </div>
+        <div className="mt-4 rounded-lg border border-line p-3">
+          <span className={`rounded px-1.5 py-0.5 text-xs ${st.cls}`}>{st.label}</span>
+          <p className="mt-2 text-sm text-muted">{st.hint}</p>
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+          <div><dt className="text-xs text-muted">Date</dt><dd>{r.date ? fmtDate(r.date) : "Non fixée"}</dd></div>
+          <div><dt className="text-xs text-muted">Prix annoncé</dt><dd>{priceRange(r)}</dd></div>
+          <div><dt className="text-xs text-muted">Nombre d'actions proposées</dt><dd>{r.shares?.toLocaleString("fr-FR") ?? "–"}</dd></div>
+          <div>
+            <dt className="text-xs text-muted">Montant levé</dt>
+            <dd>{big(valueEstimate)}</dd>
+            {r.totalValue === null && valueEstimate !== null && <dd className="text-xs text-muted">estimé : milieu de fourchette × nombre d'actions</dd>}
+          </div>
+        </dl>
+        <div className="mt-4 rounded-lg border border-warn/40 p-3 text-sm text-muted">
+          <div className="text-xs font-medium text-warn">À savoir</div>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            <li>Les dates et prix d'introduction changent souvent jusqu'au dernier moment.</li>
+            <li>Chez les courtiers grand public, l'action n'est en général achetable qu'après sa première cotation, au prix du marché.</li>
+            <li>Pour les sociétés américaines, le prospectus officiel (formulaire S-1 ou F-1) détaille l'activité, les comptes et les risques.</li>
+          </ul>
+        </div>
+        <p className="mt-4 text-xs text-muted">
+          Source : {source}, données du {fmtDateTime(fetchedAt)}.{" "}
+          <a className="underline" href={edgar} target="_blank" rel="noreferrer noopener">Chercher le prospectus sur le site de la SEC</a>
+        </p>
+      </div>
+    </div>
+  );
+}

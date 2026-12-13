@@ -2,7 +2,6 @@ export interface UpcomingItem { slug: string; title: string; phase: number; text
 
 export const UPCOMING: UpcomingItem[] = [
   { slug: "pepites", title: "Pépites du marché", phase: 2, text: "Détection des petites et moyennes capitalisations prometteuses, notées sur 100 à partir des publications officielles (SEC, AMF)." },
-  { slug: "ipo", title: "Futures IPO", phase: 3, text: "Calendrier des introductions en Bourse, avec les statuts confirmée, envisagée ou rumeur." },
   { slug: "startups", title: "Startups prometteuses", phase: 3, text: "Suivi des startups non cotées et des levées de fonds, avec l'accessibilité réelle aux particuliers." },
   { slug: "opportunites", title: "Opportunités du moment", phase: 2, text: "Scénarios optimiste, central et pessimiste, zones de prix à surveiller et conditions d'invalidation." },
   { slug: "a-eviter", title: "Investissements à éviter", phase: 2, text: "Signaux d'alerte factuels et sourcés : dette, trésorerie, résultats qui se dégradent." },

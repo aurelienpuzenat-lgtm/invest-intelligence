@@ -100,6 +100,10 @@ Pour chaque action détenue et chaque entreprise de ta liste de suivi : une note
 
 Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et colle la clé dans **Paramètres › Fournisseurs de données › Finnhub**. L'offre gratuite couvre surtout les entreprises américaines ; pour d'autres, certaines données peuvent manquer, et l'application l'indique.
 
+## Futures introductions en Bourse
+
+Calendrier des introductions des 30 derniers jours et des 3 prochains mois (source : Finnhub, même clé gratuite que l'analyse des actions), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine.
+
 ## Limites connues
 
 - La lecture des API Trading 212 et Bitpanda suit leur documentation officielle mais n'a pas encore été testée avec de vrais comptes. Si quelque chose ne va pas, l'import CSV reste la référence.
@@ -112,7 +116,7 @@ Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et c
 ## Prochaines phases
 
 2. Suite : pépites, actions à éviter, notation sur 100.
-3. Futures IPO, startups, actualités, alertes par e-mail.
+3. Startups, actualités, alertes par e-mail.
 4. Assistant IA (Groq gratuit par défaut).
 
 ## Développement

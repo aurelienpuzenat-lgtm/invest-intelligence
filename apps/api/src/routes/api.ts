@@ -13,6 +13,7 @@ import { updatePrices } from "../services/prices.js";
 import { DEFAULT_PROFILE, getSetting, PROVIDERS, providerKeyStatus, setProviderKey, setSetting } from "../services/settings.js";
 import { syncAccount } from "../services/sync.js";
 import { cryptoOverview } from "../services/market.js";
+import { ipoCalendar } from "../services/ipo.js";
 import { analysisDetail, analysisOverview, refreshAnalysis } from "../services/analysis.js";
 import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
@@ -276,6 +277,15 @@ export async function apiRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: "Symbole invalide" });
     await sql`UPDATE instruments SET analysis_symbol = ${body.data.symbol} WHERE id = ${Number((req.params as { id: string }).id)}`;
     return { ok: true };
+  });
+
+  // ---------- Calendrier des introductions en Bourse ----------
+  app.get("/api/ipo", async (req, reply) => {
+    try {
+      return await ipoCalendar(uid(req), (req.query as { force?: string }).force === "1");
+    } catch (e) {
+      return reply.code(502).send({ error: `Calendrier indisponible : ${(e as Error).message}` });
+    }
   });
 
   // ---------- Alertes ----------

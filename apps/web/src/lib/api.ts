@@ -158,3 +158,12 @@ export interface AnalysisDetail {
   symbol: string; source: string; fetchedAt: string | null; stale: boolean; error: string | null; profile: FinnhubProfile; result: StockScore;
   facts: { marketCap: number | null; high52: number | null; low52: number | null; dividendYield: number | null };
 }
+
+export interface IpoRow {
+  date: string | null; name: string; symbol: string | null; exchange: string | null;
+  status: "expected" | "priced" | "filed" | "withdrawn" | "other";
+  priceLow: number | null; priceHigh: number | null; shares: number | null; totalValue: number | null;
+}
+export interface IpoResponse {
+  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[];
+}
