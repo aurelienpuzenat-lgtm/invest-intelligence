@@ -171,7 +171,7 @@ export async function chat(userId: number, history: ChatMessage[]): Promise<Chat
   const share = cfg.share[cfg.provider];
   const context = share
     ? await buildContext(userId, cfg.includeAmounts)
-    : "CONTEXTE : l'utilisateur n'a pas autorisé l'envoi de son portefeuille à ce fournisseur. Si la question porte sur son portefeuille, explique-lui qu'il peut l'autoriser dans les réglages de l'assistant.";
+    : "CONTEXTE : l'utilisateur n'a pas autorisé l'envoi de son portefeuille à ce fournisseur. Si la question porte sur son portefeuille, explique-lui qu'il peut l'autoriser en haut de la page « Assistant IA », dans « Réglages de l'assistant » › « Confidentialité », case « Envoyer un résumé de mon portefeuille ».";
   const system = `${SYSTEM}\n\nDate du jour : ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}.\n\n${context}`;
 
   if (cfg.provider === "groq") {

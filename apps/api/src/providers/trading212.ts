@@ -79,11 +79,12 @@ interface T212Position {
   walletImpact?: { currency?: string; currentValue?: number; totalCost?: number };
 }
 
-/** Positions en direct : met à jour les derniers cours fournis par Trading 212. */
-export async function syncT212Positions(c: T212Creds): Promise<number> {
+/** Positions en direct : met à jour les derniers cours fournis par Trading 212, et la photo du compte. */
+export async function syncT212Positions(c: T212Creds, accountId?: number): Promise<number> {
   const positions = await getJson<T212Position[]>("Trading 212", `${baseOf(c.env)}/equity/positions`, auth(c));
   const now = new Date();
   let n = 0;
+  const snapshot: Array<{ id: number; qty: number | null; value: number | null; cost: number | null; currency: string }> = [];
   for (const p of positions) {
     const isin = p.instrument?.isin ?? null;
     const ticker = p.instrument?.ticker ?? p.ticker ?? null;
@@ -100,6 +101,11 @@ export async function syncT212Positions(c: T212Creds): Promise<number> {
     });
     if (ticker) await sql`UPDATE instruments SET broker_ticker = ${ticker} WHERE id = ${id} AND broker_ticker IS DISTINCT FROM ${ticker}`;
     if (p.currentPrice === undefined) continue;
+    const wi = p.walletImpact;
+    if (wi?.currency && typeof wi.currentValue === "number")
+      snapshot.push({ id, qty: p.quantity ?? null, value: wi.currentValue, cost: wi.totalCost ?? null, currency: wi.currency });
+    else if (typeof p.quantity === "number")
+      snapshot.push({ id, qty: p.quantity, value: p.quantity * p.currentPrice, cost: p.averagePricePaid ?? p.averagePrice ? p.quantity * (p.averagePricePaid ?? p.averagePrice)! : null, currency: currency ?? "EUR" });
     const valueEur = p.walletImpact?.currency === "EUR" ? (p.walletImpact.currentValue ?? null) : null;
     await sql`
       INSERT INTO live_quotes (instrument_id, price, currency, value_eur, quantity, provider, as_of)
@@ -108,7 +114,46 @@ export async function syncT212Positions(c: T212Creds): Promise<number> {
         value_eur = EXCLUDED.value_eur, quantity = EXCLUDED.quantity, provider = EXCLUDED.provider, as_of = EXCLUDED.as_of`;
     n++;
   }
+  if (accountId !== undefined) await saveAccountPositions(accountId, snapshot, now);
   return n;
+}
+
+export async function saveAccountPositions(
+  accountId: number,
+  rows: Array<{ id: number; qty: number | null; value: number | null; cost: number | null; currency: string }>,
+  asOf: Date,
+) {
+  await sql.begin(async (tx) => {
+    await tx`DELETE FROM account_positions WHERE account_id = ${accountId}`;
+    for (const r of rows)
+      await tx`INSERT INTO account_positions (account_id, instrument_id, quantity, value, cost, currency, as_of)
+        VALUES (${accountId}, ${r.id}, ${r.qty}, ${r.value}, ${r.cost}, ${r.currency}, ${asOf})
+        ON CONFLICT (account_id, instrument_id) DO UPDATE SET quantity = account_positions.quantity + EXCLUDED.quantity,
+          value = account_positions.value + EXCLUDED.value, cost = COALESCE(account_positions.cost, 0) + COALESCE(EXCLUDED.cost, 0)`;
+  });
+}
+
+interface T212Summary {
+  currency?: string;
+  totalValue?: number;
+  cash?: { availableToTrade?: number; inPies?: number; reservedForOrders?: number };
+  investments?: { currentValue?: number; totalCost?: number; realizedProfitLoss?: number; unrealizedProfitLoss?: number };
+}
+
+/** Liquidités et totaux du compte (endpoint officiel, 1 requête toutes les 5 secondes, permission « Account data »). */
+export async function syncT212Summary(c: T212Creds, accountId: number): Promise<string> {
+  const s = await getJson<T212Summary>("Trading 212", `${baseOf(c.env)}/equity/account/summary`, auth(c));
+  const n = (x: number | undefined) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+  const cashDetail = { disponible: n(s.cash?.availableToTrade), dansLesPies: n(s.cash?.inPies), reserveOrdres: n(s.cash?.reservedForOrders) };
+  const cash = cashDetail.disponible + cashDetail.dansLesPies + cashDetail.reserveOrdres;
+  await sql`
+    INSERT INTO account_snapshots (account_id, currency, cash, cash_detail, investments_value, total_cost, unrealized_pnl, realized_pnl, source, as_of)
+    VALUES (${accountId}, ${s.currency ?? "EUR"}, ${cash}, ${sql.json(cashDetail)}, ${s.investments?.currentValue ?? null}, ${s.investments?.totalCost ?? null},
+      ${s.investments?.unrealizedProfitLoss ?? null}, ${s.investments?.realizedProfitLoss ?? null}, 'Trading 212 (API)', now())
+    ON CONFLICT (account_id) DO UPDATE SET currency = EXCLUDED.currency, cash = EXCLUDED.cash, cash_detail = EXCLUDED.cash_detail,
+      investments_value = EXCLUDED.investments_value, total_cost = EXCLUDED.total_cost, unrealized_pnl = EXCLUDED.unrealized_pnl,
+      realized_pnl = EXCLUDED.realized_pnl, source = EXCLUDED.source, as_of = EXCLUDED.as_of`;
+  return `liquidités ${cash.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${s.currency ?? ""}`.trim();
 }
 
 /**

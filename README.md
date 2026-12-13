@@ -100,6 +100,10 @@ Pour chaque action détenue et chaque entreprise de ta liste de suivi : une note
 
 Clé gratuite nécessaire : crée un compte sur https://finnhub.io/register et colle la clé dans **Paramètres › Fournisseurs de données › Finnhub**. L'offre gratuite couvre surtout les entreprises américaines ; pour d'autres, certaines données peuvent manquer, et l'application l'indique.
 
+## Mes comptes
+
+Une vue par compte (Trading 212, Bitpanda…) : total du compte, placements, liquidités, plus-value latente, gains réalisés et dividendes, performance par période, et la liste des placements avec leur poids dans le compte. Puis le total de tous les comptes et leur répartition. Avec une clé API, la valeur et les liquidités viennent directement du courtier (Trading 212 : endpoint « account summary », permission « Account data » ; Bitpanda : portefeuilles en euros). Sans clé, les placements sont calculés depuis l'historique importé et les liquidités sont indiquées comme non disponibles.
+
 ## Pépites du marché
 
 Des petites et moyennes entreprises cotées aux États-Unis repérées dans leurs comptes annuels officiels (SEC EDGAR, gratuit, sans clé) : chiffre d'affaires entre 20 M$ et 2 Md$, en hausse d'au moins 10 % sur un an. Chacune reçoit une note sur 100 (croissance 35, marge nette 25, trésorerie générée par l'activité 25, fonds propres 15), avec le lien vers le rapport officiel. Avec la clé Finnhub, la capitalisation boursière est vérifiée et les entreprises de plus de 10 Md$ sont écartées. Analyse chaque dimanche à 5 h, ou à la demande. Ce sont des pistes à étudier, pas des recommandations.
@@ -138,7 +142,7 @@ Ton portefeuille n'est envoyé à une IA en ligne que si tu coches la case corre
 
 - La lecture des API Trading 212 et Bitpanda suit leur documentation officielle mais n'a pas encore été testée avec de vrais comptes. Si quelque chose ne va pas, l'import CSV reste la référence.
 - Bitpanda : l'API donne les soldes actuels, l'historique vient du CSV.
-- Les liquidités (cash non investi) ne sont pas encore comptées dans la valeur totale.
+- Les liquidités (cash non investi) apparaissent dans « Mes comptes » si une clé API est connectée ; le Dashboard montre seulement les placements.
 - Pas encore de double authentification sur le compte local.
 - Les secteurs d'activité arrivent en phase 2 (tu peux les saisir à la main par ligne).
 - Données gratuites = cours de clôture, pas de temps réel.

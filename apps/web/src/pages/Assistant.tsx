@@ -195,9 +195,13 @@ function Settings({ data }: { data: ConfigResponse }) {
   const price = data.claudeModels[cfg.claudeModel];
 
   return (
-    <div className="card space-y-4">
+    <div id="reglages" className="card space-y-4">
       <div>
-        <h2 className="text-sm font-medium">Quelle IA utiliser ?</h2>
+        <h2 className="text-base font-semibold">Réglages de l'assistant</h2>
+        <p className="text-xs text-muted">Choix de l'IA, modèle et confidentialité. Chaque changement est enregistré tout de suite.</p>
+      </div>
+      <div>
+        <h3 className="text-sm font-medium">Quelle IA utiliser ?</h3>
         <div className="mt-2 grid gap-2 md:grid-cols-3">
           {(Object.keys(PROVIDER_INFO) as Provider[]).map((id) => (
             <button
@@ -235,7 +239,7 @@ function Settings({ data }: { data: ConfigResponse }) {
 
       <div className="grid gap-4 md:grid-cols-2">
         <div>
-          <div className="text-sm font-medium">Modèle</div>
+          <h3 className="text-sm font-medium">Modèle</h3>
           {p === "groq" && (
             <select className="input mt-1" value={cfg.groqModel} onChange={(e) => void update({ groqModel: e.target.value })}>
               {data.groqModels.map((m) => <option key={m} value={m}>{m}</option>)}
@@ -281,7 +285,7 @@ function Settings({ data }: { data: ConfigResponse }) {
         </div>
 
         <div className="space-y-2">
-          <div className="text-sm font-medium">Confidentialité</div>
+          <h3 className="text-sm font-medium">Confidentialité : ce que l'IA reçoit</h3>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={cfg.share[p]} onChange={(e) => void update({ share: { [p]: e.target.checked } as Record<Provider, boolean> })} />
             <span>

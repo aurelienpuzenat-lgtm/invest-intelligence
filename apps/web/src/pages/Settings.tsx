@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, type Profile } from "../lib/api";
 import { fmtDateTime } from "../lib/format";
 
@@ -52,6 +53,14 @@ export default function SettingsPage() {
       <h1 className="text-2xl font-semibold">Paramètres</h1>
       {settings.data && <ProfileForm initial={settings.data.profile} />}
       {settings.data && <ProviderKeys keys={settings.data.providerKeys} />}
+      <div className="card text-sm">
+        <h2 className="text-sm font-medium">Assistant IA</h2>
+        <p className="mt-1 text-xs text-muted">
+          Ici, tu colles seulement les clés Groq ou Claude (ci-dessus). Le choix de l'IA, du modèle et de ce qui est envoyé (portefeuille, montants) se fait
+          en haut de la page Assistant IA.
+        </p>
+        <Link className="btn mt-2 inline-block" to="/assistant#reglages">Ouvrir les réglages de l'assistant</Link>
+      </div>
       <Jobs />
       <div className="card">
         <h2 className="text-sm font-medium">Mes données</h2>

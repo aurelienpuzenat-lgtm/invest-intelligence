@@ -2,6 +2,7 @@ import type { AssetClass } from "@ii/core";
 import { sql } from "../db.js";
 import { upsertInstrument } from "../services/importer.js";
 import { getJson, ProviderError } from "./http.js";
+import { saveAccountPositions } from "./trading212.js";
 
 const BASE = "https://api.public.bitpanda.com/v1";
 
@@ -68,7 +69,7 @@ async function fetchAssets(ids: string[], headers: Record<string, string>): Prom
 }
 
 /** Positions en direct (clé en lecture seule) : met à jour la valeur de chaque actif en EUR. */
-export async function syncBitpandaPositions(key: string): Promise<number> {
+export async function syncBitpandaPositions(key: string, accountId?: number): Promise<number> {
   const headers = { "x-api-key": key };
   const { data } = await getJson<{ data: BpPosition[] }>("Bitpanda", `${BASE}/portfolio`, headers);
   const held = (data ?? []).filter((p): p is BpPosition & { asset_id: string } => !!p.asset_id && num(p.balance) > 0);
@@ -77,6 +78,8 @@ export async function syncBitpandaPositions(key: string): Promise<number> {
   const byId = new Map(assets.map((a) => [a.id, a]));
   const now = new Date();
   let n = 0;
+  let cash = 0;
+  const snapshot: Array<{ id: number; qty: number | null; value: number | null; cost: number | null; currency: string }> = [];
   for (const p of held) {
     const a = byId.get(p.asset_id);
     if (!a) {
@@ -84,7 +87,10 @@ export async function syncBitpandaPositions(key: string): Promise<number> {
       continue;
     }
     const cls = classOf(a);
-    if (cls === "fiat") continue;
+    if (cls === "fiat") {
+      cash += num(p.currency_balance); // portefeuilles en euros ou autres devises, valorisés en EUR
+      continue;
+    }
     const symbol = (a.symbol ?? "").trim().toUpperCase();
     if (!symbol) {
       console.warn(`[Bitpanda] actif ${a.id} sans symbole : ignoré`);
@@ -93,12 +99,23 @@ export async function syncBitpandaPositions(key: string): Promise<number> {
     const id = await upsertInstrument({ key: `${cls}:${symbol}`, isin: a.isin ?? null, symbol, name: a.name ?? symbol, assetClass: cls, currency: "EUR" });
     const qty = num(p.balance);
     const valueEur = num(p.currency_balance);
+    const invested = num(p.invested_amount);
+    snapshot.push({ id, qty, value: valueEur, cost: invested > 0 ? invested : null, currency: "EUR" });
     await sql`
       INSERT INTO live_quotes (instrument_id, price, currency, value_eur, quantity, provider, as_of)
       VALUES (${id}, ${qty > 0 ? valueEur / qty : 0}, 'EUR', ${valueEur}, ${qty}, 'Bitpanda', ${now})
       ON CONFLICT (instrument_id) DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency,
         value_eur = EXCLUDED.value_eur, quantity = EXCLUDED.quantity, provider = EXCLUDED.provider, as_of = EXCLUDED.as_of`;
     n++;
+  }
+  if (accountId !== undefined) {
+    await saveAccountPositions(accountId, snapshot, now);
+    const investments = snapshot.reduce((s, r) => s + (r.value ?? 0), 0);
+    await sql`
+      INSERT INTO account_snapshots (account_id, currency, cash, cash_detail, investments_value, total_cost, unrealized_pnl, realized_pnl, source, as_of)
+      VALUES (${accountId}, 'EUR', ${cash}, NULL, ${investments}, NULL, NULL, NULL, 'Bitpanda (API)', ${now})
+      ON CONFLICT (account_id) DO UPDATE SET currency = EXCLUDED.currency, cash = EXCLUDED.cash, cash_detail = EXCLUDED.cash_detail,
+        investments_value = EXCLUDED.investments_value, total_cost = NULL, unrealized_pnl = NULL, realized_pnl = NULL, source = EXCLUDED.source, as_of = EXCLUDED.as_of`;
   }
   return n;
 }

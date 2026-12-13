@@ -16,10 +16,12 @@ import StartupsPage from "./pages/Startups";
 import AssistantPage from "./pages/Assistant";
 import PepitesPage from "./pages/Pepites";
 import OpportunitesPage from "./pages/Opportunites";
+import ComptesPage from "./pages/Comptes";
 import UpcomingPage, { UPCOMING } from "./pages/Upcoming";
 
 const NAV = [
   { to: "/", label: "Dashboard", end: true },
+  { to: "/comptes", label: "Mes comptes" },
   { to: "/portefeuille", label: "Mon portefeuille" },
   { to: "/analyse", label: "Analyse des actions" },
   { to: "/pepites", label: "Pépites du marché" },
@@ -103,6 +105,7 @@ export default function App() {
             <Route path="/assistant" element={<AssistantPage />} />
             <Route path="/pepites" element={<PepitesPage />} />
             <Route path="/opportunites" element={<OpportunitesPage />} />
+            <Route path="/comptes" element={<ComptesPage />} />
             {UPCOMING.map((u) => (
               <Route key={u.slug} path={`/${u.slug}`} element={<UpcomingPage item={u} />} />
             ))}

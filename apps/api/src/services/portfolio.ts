@@ -39,12 +39,12 @@ interface InstRow {
   price_status: string | null;
 }
 
-const CLASS_LABEL: Record<string, string> = {
+export const CLASS_LABEL: Record<string, string> = {
   stock: "Actions", etf: "ETF", crypto: "Cryptomonnaies", metal: "Métaux", commodity: "Matières premières", fund: "Fonds et indices", other: "Autres",
 };
-const PLATFORM_LABEL: Record<string, string> = { trading212: "Trading 212", bitpanda: "Bitpanda" };
+export const PLATFORM_LABEL: Record<string, string> = { trading212: "Trading 212", bitpanda: "Bitpanda" };
 
-function toLedger(rows: TxRow[]): LedgerTx[] {
+export function toLedger(rows: TxRow[]): LedgerTx[] {
   return rows.map((r) => ({
     type: r.type,
     executedAt: new Date(r.executed_at),
@@ -62,7 +62,7 @@ export interface PriceSource {
 }
 
 /** Charge cours + taux de change et construit le carnet de cours en EUR. */
-async function loadPriceBook(today: string) {
+export async function loadPriceBook(today: string) {
   const fx = await FxBook.load();
   const book = new PriceBook();
   const source = new Map<string, PriceSource>();

@@ -22,6 +22,7 @@ import { finnhubSearch } from "../providers/finnhub.js";
 import { getProviderKey } from "../services/settings.js";
 import { checkAlerts, getAlertConfig, sendTest, setAlertConfig, getTelegramToken, setTelegramToken, telegramTokenMasked } from "../services/alerts.js";
 import { telegramFindChat, telegramGetMe } from "../providers/telegram.js";
+import { accountsOverview } from "../services/accounts.js";
 import { opportunitiesOverview, refreshOpportunities } from "../services/opportunities.js";
 import { pepitesOverview, refreshPepites, setSecContact } from "../services/pepites.js";
 import { chat, CLAUDE_MODELS, getAssistantConfig, GROQ_MODELS, ollamaModels, setAssistantConfig } from "../services/assistant.js";
@@ -161,6 +162,7 @@ export async function apiRoutes(app: FastifyInstance) {
 
   // ---------- Portefeuille ----------
   app.get("/api/dashboard", async (req) => computeDashboard(uid(req)));
+  app.get("/api/accounts/overview", async (req) => accountsOverview(uid(req)));
 
   app.get("/api/history", async (req) => {
     const q = z.object({ period: z.enum(PERIODS).default("1Y") }).parse(req.query);
