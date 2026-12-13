@@ -148,8 +148,12 @@ export interface FinnhubProfile { name?: string; ticker?: string; country?: stri
 export interface AnalysisRow {
   symbol: string | null; name: string; held: boolean; weight: number | null; instrumentId: number | null; watchId: number | null; isin: string | null;
   symbolGuessed: boolean; profile: FinnhubProfile | null; result: StockScore | null; fetchedAt: string | null; status: "ok" | "pending" | "no-symbol" | "no-data";
+  reason?: string;
 }
-export interface AnalysisOverview { source: string; hasKey: boolean; refreshing: boolean; lastRefresh: { at: string; message: string } | null; rows: AnalysisRow[] }
+export interface AnalysisOverview {
+  source: string; hasKey: boolean; refreshing: boolean; lastRefresh: { at: string; message: string } | null; rows: AnalysisRow[];
+  skipped: { etf: number; crypto: number; other: number }; heldCount: number;
+}
 export interface AnalysisDetail {
   symbol: string; source: string; fetchedAt: string | null; stale: boolean; error: string | null; profile: FinnhubProfile; result: StockScore;
   facts: { marketCap: number | null; high52: number | null; low52: number | null; dividendYield: number | null };

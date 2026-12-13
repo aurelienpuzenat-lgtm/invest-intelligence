@@ -98,6 +98,7 @@ export async function syncT212Positions(c: T212Creds): Promise<number> {
       assetClass: guessEquityClass(isin, name),
       currency,
     });
+    if (ticker) await sql`UPDATE instruments SET broker_ticker = ${ticker} WHERE id = ${id} AND broker_ticker IS DISTINCT FROM ${ticker}`;
     if (p.currentPrice === undefined) continue;
     const valueEur = p.walletImpact?.currency === "EUR" ? (p.walletImpact.currentValue ?? null) : null;
     await sql`

@@ -63,7 +63,7 @@ export default function AnalysisPage() {
             Elle sert à comparer et à repérer des points d'attention. Ce n'est pas une recommandation d'achat ou de vente.
           </p>
         </div>
-        {d.hasKey && <button className="btn-ghost" disabled={d.refreshing} onClick={refresh}>{d.refreshing ? "Actualisation en cours…" : "Actualiser les données"}</button>}
+        {d.hasKey && <button className="btn" disabled={d.refreshing} onClick={refresh}>{d.refreshing ? "Analyse en cours…" : "Analyser maintenant"}</button>}
       </div>
       {error && <div className="card text-sm text-down">{error}</div>}
 
@@ -77,6 +77,15 @@ export default function AnalysisPage() {
           </ol>
         </div>
       )}
+
+      {d.lastRefresh && /erreur/.test(d.lastRefresh.message) && (
+        <div className="card border-warn/40 text-sm">
+          <div className="font-medium text-warn">Dernière analyse ({fmtDateTime(d.lastRefresh.at)}) incomplète</div>
+          <p className="mt-1 break-words text-muted">{d.lastRefresh.message}</p>
+        </div>
+      )}
+
+      <Coverage d={d} />
 
       {d.hasKey && <WatchlistAdd />}
 
@@ -103,12 +112,14 @@ export default function AnalysisPage() {
                   {r.status === "ok" && `${fr((r.result?.coverage ?? 0) * 100, 0)} % des critères · ${fmtDateTime(r.fetchedAt)}`}
                   {r.status === "pending" && (d.refreshing ? "Téléchargement…" : "En attente d'actualisation")}
                   {r.status === "no-symbol" && <span className="text-warn">Symbole à indiquer</span>}
-                  {r.status === "no-data" && <span className="text-warn">Non couvert par l'offre gratuite</span>}
+                  {r.status === "no-data" && <span className="text-warn">{r.reason ?? "Aucune donnée"}</span>}
                 </td>
               </tr>
             ))}
             {d.rows.length === 0 && (
-              <tr><td colSpan={10} className="py-6 text-center text-muted">Aucune action détenue ni suivie. Ajoute une entreprise à ta liste de suivi avec la recherche ci-dessus.</td></tr>
+              <tr><td colSpan={10} className="py-6 text-center text-muted">
+                Aucune action individuelle à analyser. {d.heldCount === 0 ? "Aucune position trouvée : importe un CSV ou synchronise un compte dans « Mon portefeuille »." : "Tes positions sont des ETF ou des cryptos (voir ci-dessus)."} Tu peux aussi ajouter une entreprise à ta liste de suivi avec la recherche ci-dessus.
+              </td></tr>
             )}
           </tbody>
         </table>
@@ -122,6 +133,23 @@ export default function AnalysisPage() {
       {selected && <DetailPanel row={selected} onClose={() => setSelected(null)} />}
     </div>
   );
+}
+
+function Coverage({ d }: { d: AnalysisOverview }) {
+  const held = d.rows.filter((r) => r.held);
+  const by = (st: AnalysisRow["status"]) => held.filter((r) => r.status === st).length;
+  const parts = [
+    `${d.heldCount} position(s) trouvée(s) dans ton portefeuille`,
+    `${held.length} action(s) individuelle(s) analysable(s)`,
+    d.skipped.etf ? `${d.skipped.etf} ETF ignoré(s) (paniers d'entreprises, non notés)` : null,
+    d.skipped.crypto ? `${d.skipped.crypto} crypto(s) ignorée(s) (voir la rubrique Cryptomonnaies)` : null,
+    d.skipped.other ? `${d.skipped.other} autre(s) actif(s) ignoré(s)` : null,
+    by("ok") ? `${by("ok")} notée(s)` : null,
+    by("pending") ? `${by("pending")} en attente d'analyse` : null,
+    by("no-data") ? `${by("no-data")} sans données Finnhub` : null,
+    by("no-symbol") ? `${by("no-symbol")} dont le symbole est inconnu (clique sur la ligne pour l'indiquer)` : null,
+  ].filter(Boolean);
+  return <p className="text-sm text-muted">{parts.join(" · ")}.</p>;
 }
 
 function WatchlistAdd() {

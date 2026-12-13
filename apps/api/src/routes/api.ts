@@ -222,7 +222,7 @@ export async function apiRoutes(app: FastifyInstance) {
   app.get("/api/analysis", async (req) => {
     const o = await analysisOverview(uid(req));
     // Premier affichage : on lance l'actualisation des titres sans données, en arrière-plan.
-    if (o.hasKey && !o.refreshing && o.rows.some((r) => r.status === "pending")) {
+    if (o.hasKey && !o.refreshing && o.rows.some((r) => r.status === "pending" || (r.status === "no-symbol" && r.isin))) {
       void runJob("analysis", async () => ({ result: null, message: await refreshAnalysis(uid(req)) }));
       o.refreshing = true;
     }
