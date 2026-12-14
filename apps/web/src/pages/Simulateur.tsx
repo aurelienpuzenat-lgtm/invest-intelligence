@@ -1,0 +1,280 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../lib/api";
+import { fmtDate, fmtDateTime, fmtEur } from "../lib/format";
+
+type ClassId = "actions" | "obligations" | "monetaire" | "crypto";
+type Alloc = Partial<Record<ClassId, number>>;
+interface Backtest { from: string; to: string; months: number; annualReturn: number; annualVolatility: number; maxDrawdown: number; worst12m: number; best12m: number; path: Array<{ day: string; value: number }> }
+interface Projection { invested: number; p10: number; p50: number; p90: number; probLoss: number; fan: Array<{ year: number; invested: number; p10: number; p50: number; p90: number }> }
+interface Profile { id: string; label: string; description: string; alloc: Alloc; error: string | null; backtest: Backtest | null; projection: Projection | null; warnings: string[] }
+interface ClassInfo { id: ClassId; label: string; symbol: string | null; name: string | null; currency: string | null; fetchedAt: string | null; first: string | null; last: string | null; error: string | null }
+interface SimResponse {
+  input: { amount: number; horizonYears: number; spreadMonths: number };
+  source: string; classes: ClassInfo[]; profiles: Profile[]; custom: Profile | null;
+  current: { total: number; asOf: string; split: Record<string, number> } | null;
+}
+
+const CLASS: Record<ClassId | "autres", { label: string; color: string }> = {
+  actions: { label: "Actions monde", color: "#4f8cff" },
+  obligations: { label: "Obligations", color: "#22c55e" },
+  monetaire: { label: "Monétaire / liquidités", color: "#a3a3a3" },
+  crypto: { label: "Crypto", color: "#f59e0b" },
+  autres: { label: "Autres", color: "#a855f7" },
+};
+const IDS: ClassId[] = ["actions", "obligations", "monetaire", "crypto"];
+const pct = (v: number, d = 1) => `${v > 0 ? "+" : ""}${(v * 100).toLocaleString("fr-FR", { maximumFractionDigits: d })} %`;
+const share = (v: number) => `${Math.round(v * 100)} %`;
+
+export default function SimulateurPage() {
+  const [amount, setAmount] = useState("5000");
+  const [years, setYears] = useState("10");
+  const [mode, setMode] = useState<"once" | "spread">("once");
+  const [spread, setSpread] = useState("12");
+  const [useCustom, setUseCustom] = useState(false);
+  const [custom, setCustom] = useState<Record<ClassId, string>>({ actions: "60", obligations: "30", monetaire: "10", crypto: "0" });
+  const [data, setData] = useState<SimResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const customTotal = IDS.reduce((s, k) => s + (Number(custom[k]) || 0), 0);
+  const run = async () => {
+    setErr(null);
+    const a = Number(amount.replace(/\s/g, "").replace(",", "."));
+    const y = Math.round(Number(years));
+    if (!(a > 0)) return setErr("Indique un montant positif.");
+    if (!(y >= 1 && y <= 40)) return setErr("Durée de 1 à 40 ans.");
+    if (useCustom && customTotal !== 100) return setErr(`Ta répartition fait ${customTotal} % : elle doit faire 100 %.`);
+    setBusy(true);
+    try {
+      setData(await api<SimResponse>("/api/simulator", {
+        method: "POST",
+        body: {
+          amount: a, horizonYears: y, spreadMonths: mode === "once" ? 1 : Math.max(1, Math.min(120, Math.round(Number(spread) || 1))),
+          custom: useCustom ? Object.fromEntries(IDS.map((k) => [k, Number(custom[k]) || 0])) : null,
+        },
+      }));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const profiles = data ? [...data.profiles, ...(data.custom ? [data.custom] : [])] : [];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold">Simulateur d'investissement</h1>
+        <p className="max-w-3xl text-sm text-muted">
+          Indique une somme et une durée : le simulateur montre comment des répartitions types se seraient comportées par le passé,
+          et une fourchette de résultats possibles si l'avenir ressemblait au passé. Ce sont des ordres de grandeur, pas des prévisions ni un conseil personnalisé.
+        </p>
+      </div>
+
+      <div className="card border-warn/40 text-sm text-muted">
+        <div className="text-xs font-medium text-warn">Avant d'investir</div>
+        <ul className="mt-1 list-disc space-y-1 pl-4">
+          <li>Garde de côté une épargne de précaution disponible à tout moment (souvent 3 à 6 mois de dépenses) : elle ne devrait pas être investie ici.</li>
+          <li>N'investis en actions ou en crypto que de l'argent dont tu n'as pas besoin avant plusieurs années : une baisse peut durer longtemps.</li>
+          <li>Les performances passées ne préjugent pas des performances futures. Risque de perte en capital.</li>
+        </ul>
+      </div>
+
+      <div className="card space-y-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="text-sm">
+            <span className="text-xs text-muted">Somme à investir (€)</span>
+            <input className="input mt-1 w-40" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </label>
+          <label className="text-sm">
+            <span className="text-xs text-muted">Durée de placement (années)</span>
+            <input className="input mt-1 w-28" type="number" min={1} max={40} value={years} onChange={(e) => setYears(e.target.value)} />
+          </label>
+          <div className="text-sm">
+            <span className="text-xs text-muted">Versement</span>
+            <div className="mt-1 flex rounded-lg border border-line p-0.5">
+              <button className={`rounded-md px-3 py-1.5 ${mode === "once" ? "bg-panel2" : "text-muted"}`} onClick={() => setMode("once")}>En une fois</button>
+              <button className={`rounded-md px-3 py-1.5 ${mode === "spread" ? "bg-panel2" : "text-muted"}`} onClick={() => setMode("spread")}>Étalé chaque mois</button>
+            </div>
+          </div>
+          {mode === "spread" && (
+            <label className="text-sm">
+              <span className="text-xs text-muted">Sur combien de mois</span>
+              <input className="input mt-1 w-28" type="number" min={1} max={120} value={spread} onChange={(e) => setSpread(e.target.value)} />
+            </label>
+          )}
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useCustom} onChange={(e) => setUseCustom(e.target.checked)} />
+          Tester aussi ma propre répartition
+        </label>
+        {useCustom && (
+          <div className="flex flex-wrap items-end gap-3">
+            {IDS.map((k) => (
+              <label key={k} className="text-sm">
+                <span className="text-xs text-muted">{CLASS[k].label} (%)</span>
+                <input className="input mt-1 w-24" type="number" min={0} max={100} value={custom[k]} onChange={(e) => setCustom({ ...custom, [k]: e.target.value })} />
+              </label>
+            ))}
+            <span className={`pb-2 text-xs ${customTotal === 100 ? "text-muted" : "text-down"}`}>Total : {customTotal} %</span>
+          </div>
+        )}
+        <div className="flex items-center gap-3">
+          <button className="btn" disabled={busy} onClick={() => void run()}>{busy ? "Calcul en cours…" : "Simuler"}</button>
+          {err && <span className="text-sm text-down">{err}</span>}
+        </div>
+      </div>
+
+      {data && (
+        <>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {profiles.map((p) => <ProfileCard key={p.id} p={p} input={data.input} />)}
+          </div>
+          {data.current && <CurrentPortfolio current={data.current} amount={data.input.amount} profiles={profiles} />}
+          <div className="card text-sm">
+            <h2 className="font-semibold">Et concrètement ?</h2>
+            <p className="mt-1 text-muted">
+              Chaque classe est mesurée ici avec un fonds indiciel (ETF) très diffusé, cité comme repère de calcul et non comme recommandation.
+              Pour étudier des titres précis, l'application propose déjà :{" "}
+              <Link className="underline" to="/opportunites">Opportunités du moment</Link>,{" "}
+              <Link className="underline" to="/pepites">Pépites du marché</Link>,{" "}
+              <Link className="underline" to="/ipo">Futures IPO</Link> (dossiers notés) et{" "}
+              <Link className="underline" to="/a-eviter">Investissements à éviter</Link>. Tu peux aussi poser la question à l'<Link className="underline" to="/assistant">Assistant IA</Link>.
+            </p>
+          </div>
+          <Sources classes={data.classes} source={data.source} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function ProfileCard({ p, input }: { p: Profile; input: SimResponse["input"] }) {
+  const proj = p.projection;
+  const bt = p.backtest;
+  return (
+    <div className="card space-y-3">
+      <div>
+        <h2 className="text-lg font-semibold">{p.label}</h2>
+        <p className="text-xs text-muted">{p.description}</p>
+      </div>
+      <AllocBar alloc={p.alloc} amount={input.amount} />
+      {p.error ? (
+        <p className="text-sm text-down">{p.error}</p>
+      ) : proj && bt ? (
+        <>
+          <div className="rounded-lg border border-line p-3">
+            <div className="text-xs text-muted">Dans {input.horizonYears} an{input.horizonYears > 1 ? "s" : ""}, pour {fmtEur(proj.invested, true)} versés{input.spreadMonths > 1 ? ` sur ${input.spreadMonths} mois` : ""} :</div>
+            <div className="mt-1 text-sm">8 cas sur 10 entre <b>{fmtEur(proj.p10, true)}</b> et <b>{fmtEur(proj.p90, true)}</b></div>
+            <div className="text-sm">Valeur médiane : <b>{fmtEur(proj.p50, true)}</b></div>
+            <div className={`text-xs ${proj.probLoss > 0.2 ? "text-warn" : "text-muted"}`}>Probabilité de finir sous la somme versée : {Math.round(proj.probLoss * 100)} %</div>
+          </div>
+          <Fan proj={proj} />
+          <div className="text-xs text-muted">
+            <div className="font-medium text-text">Par le passé ({fmtDate(bt.from + "-01")} → {fmtDate(bt.to + "-01")}, rééquilibrage mensuel)</div>
+            <div>Rendement moyen : {pct(bt.annualReturn)} par an · Variations (volatilité) : {(bt.annualVolatility * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} % par an</div>
+            <div>Pire baisse depuis un sommet : <span className="text-down">{pct(bt.maxDrawdown, 0)}</span> · Pire année glissante : <span className="text-down">{pct(bt.worst12m, 0)}</span> · Meilleure : <span className="text-up">{pct(bt.best12m, 0)}</span></div>
+          </div>
+          {p.warnings.length > 0 && <ul className="list-disc space-y-0.5 pl-4 text-xs text-warn">{p.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function AllocBar({ alloc, amount }: { alloc: Alloc; amount: number }) {
+  const parts = IDS.filter((k) => (alloc[k] ?? 0) > 0);
+  return (
+    <div>
+      <div className="flex h-3 overflow-hidden rounded">
+        {parts.map((k) => <div key={k} style={{ width: `${(alloc[k] ?? 0) * 100}%`, background: CLASS[k].color }} />)}
+      </div>
+      <ul className="mt-2 space-y-0.5 text-xs">
+        {parts.map((k) => (
+          <li key={k} className="flex justify-between">
+            <span><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: CLASS[k].color }} />{CLASS[k].label} · {share(alloc[k] ?? 0)}</span>
+            <span className="tabular-nums">{fmtEur(amount * (alloc[k] ?? 0), true)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Fourchette année par année : bande 10 %–90 %, ligne médiane, et somme versée en pointillés. */
+function Fan({ proj }: { proj: Projection }) {
+  const W = 320, H = 120, P = 4;
+  const data = proj.fan;
+  const max = Math.max(...data.map((d) => d.p90), proj.invested) * 1.05;
+  const x = (i: number) => P + (i / Math.max(1, data.length - 1)) * (W - 2 * P);
+  const y = (v: number) => H - P - (v / max) * (H - 2 * P);
+  const band = [...data.map((d, i) => `${x(i)},${y(d.p90)}`), ...[...data].reverse().map((d, i) => `${x(data.length - 1 - i)},${y(d.p10)}`)].join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Fourchette de valeur année par année">
+      <polygon points={band} fill="#4f8cff" opacity={0.18} />
+      <polyline points={data.map((d, i) => `${x(i)},${y(d.p50)}`).join(" ")} fill="none" stroke="#4f8cff" strokeWidth={2} />
+      <polyline points={data.map((d, i) => `${x(i)},${y(d.invested)}`).join(" ")} fill="none" stroke="#a3a3a3" strokeWidth={1} strokeDasharray="4 3" />
+      <text x={P} y={12} fontSize={9} fill="#9ca3af">An 1</text>
+      <text x={W - P} y={12} fontSize={9} fill="#9ca3af" textAnchor="end">An {data.length}</text>
+    </svg>
+  );
+}
+
+function CurrentPortfolio({ current, amount, profiles }: { current: NonNullable<SimResponse["current"]>; amount: number; profiles: Profile[] }) {
+  const keys = ["actions", "obligations", "monetaire", "crypto", "autres"] as const;
+  const total = current.total;
+  const after = (p: Profile) => {
+    const t = total + amount;
+    return Object.fromEntries(keys.map((k) => [k, ((current.split[k] ?? 0) + amount * ((p.alloc as Record<string, number>)[k] ?? 0)) / t]));
+  };
+  return (
+    <div className="card overflow-x-auto">
+      <h2 className="font-semibold">Avec ton portefeuille actuel</h2>
+      <p className="text-xs text-muted">
+        Tes comptes valent {fmtEur(total, true)} (calcul du {fmtDateTime(current.asOf)}). Voici la répartition globale aujourd'hui, et après l'ajout de {fmtEur(amount, true)} selon chaque répartition.
+        Les actions et ETF de tes comptes sont comptés en « Actions monde », même s'ils sont plus concentrés.
+      </p>
+      <table className="data mt-2">
+        <thead>
+          <tr><th>Classe</th><th className="text-right">Aujourd'hui</th>{profiles.map((p) => <th key={p.id} className="text-right">Après · {p.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {keys.map((k) => {
+            const now = (current.split[k] ?? 0) / total;
+            const afters = profiles.map((p) => after(p)[k] as number);
+            if (now === 0 && afters.every((v) => v === 0)) return null;
+            return (
+              <tr key={k}>
+                <td><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: CLASS[k].color }} />{CLASS[k].label}</td>
+                <td className="text-right tabular-nums">{share(now)}</td>
+                {afters.map((v, i) => <td key={profiles[i]!.id} className="text-right tabular-nums">{share(v)}</td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Sources({ classes, source }: { classes: ClassInfo[]; source: string }) {
+  return (
+    <div className="card text-xs text-muted">
+      <h2 className="text-sm font-semibold text-text">Données utilisées</h2>
+      <ul className="mt-1 space-y-0.5">
+        {classes.map((c) => (
+          <li key={c.id}>
+            <span className="text-text">{c.label}</span> :{" "}
+            {c.symbol ? `${c.name} (${c.symbol}, ${c.currency}), cours de ${fmtDate(c.first)} à ${fmtDate(c.last)}, données du ${fmtDateTime(c.fetchedAt)}${c.currency !== "EUR" ? ". Attention : série en dollars, l'effet du taux de change euro/dollar est inclus" : ""}.` : <span className="text-down">indisponible ({c.error})</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2">
+        Source : {source}. Méthode : rendements mensuels réels de chaque classe ; pour le futur, 2 000 trajectoires obtenues en rejouant au hasard des périodes de 12 mois réellement observées.
+        Frais, impôts et inflation non déduits. Ce n'est pas un conseil en investissement.
+      </p>
+    </div>
+  );
+}

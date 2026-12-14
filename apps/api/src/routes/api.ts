@@ -15,6 +15,7 @@ import { syncAccount } from "../services/sync.js";
 import { cryptoOverview } from "../services/market.js";
 import { ipoCalendar } from "../services/ipo.js";
 import { ipoAnalysisState, refreshIpoAnalysis } from "../services/ipoAnalysis.js";
+import { simulate } from "../services/simulator.js";
 import { flagsOverview } from "../services/flags.js";
 import { newsOverview, refreshCompanyNews } from "../services/news.js";
 import { setStartupKeywords, startupsOverview } from "../services/startups.js";
@@ -337,6 +338,23 @@ export async function apiRoutes(app: FastifyInstance) {
       return { ...cal, analysis: { ...a, lastRun } };
     } catch (e) {
       return reply.code(502).send({ error: `Calendrier indisponible : ${(e as Error).message}` });
+    }
+  });
+
+  // ---------- Simulateur d'investissement ----------
+  const allocSchema = z.object({ actions: z.number().min(0).max(100), obligations: z.number().min(0).max(100), monetaire: z.number().min(0).max(100), crypto: z.number().min(0).max(100) }).partial();
+  app.post("/api/simulator", async (req, reply) => {
+    const body = z.object({
+      amount: z.number().positive().max(1e9),
+      horizonYears: z.number().int().min(1).max(40),
+      spreadMonths: z.number().int().min(1).max(120),
+      custom: allocSchema.nullable().optional(),
+    }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Paramètres invalides : montant positif, durée de 1 à 40 ans, étalement de 1 à 120 mois." });
+    try {
+      return await simulate(uid(req), body.data);
+    } catch (e) {
+      return reply.code(502).send({ error: `Simulation impossible : ${(e as Error).message}` });
     }
   });
 

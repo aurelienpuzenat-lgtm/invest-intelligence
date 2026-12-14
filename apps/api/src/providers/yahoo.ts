@@ -8,9 +8,18 @@ import { ProviderError } from "./http.js";
 export const YAHOO_SOURCE = "Yahoo Finance (finance.yahoo.com), cours de clôture quotidiens, service non officiel";
 
 export async function fetchYahooDaily(symbol: string): Promise<{ currency: string; closes: Array<{ day: string; close: number }> }> {
+  return fetchYahooChart(symbol, "2y", "1d");
+}
+
+/** Historique long en données mensuelles (depuis la création du produit). */
+export async function fetchYahooMonthly(symbol: string): Promise<{ currency: string; closes: Array<{ day: string; close: number }> }> {
+  return fetchYahooChart(symbol, "max", "1mo", true);
+}
+
+async function fetchYahooChart(symbol: string, range: string, interval: string, adjusted = false): Promise<{ currency: string; closes: Array<{ day: string; close: number }> }> {
   let res: Response;
   try {
-    res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2y&interval=1d`, {
+    res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`, {
       headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" },
       signal: AbortSignal.timeout(20_000),
     });
@@ -19,7 +28,7 @@ export async function fetchYahooDaily(symbol: string): Promise<{ currency: strin
   }
   const j = (await res.json().catch(() => null)) as {
     chart?: {
-      result?: Array<{ meta?: { currency?: string }; timestamp?: number[]; indicators?: { quote?: Array<{ close?: Array<number | null> }> } }> | null;
+      result?: Array<{ meta?: { currency?: string }; timestamp?: number[]; indicators?: { quote?: Array<{ close?: Array<number | null> }>; adjclose?: Array<{ adjclose?: Array<number | null> }> } }> | null;
       error?: { description?: string } | null;
     };
   } | null;
@@ -30,7 +39,8 @@ export async function fetchYahooDaily(symbol: string): Promise<{ currency: strin
   const r = j.chart.result[0];
   let currency = r.meta?.currency ?? "USD";
   const ts = r.timestamp ?? [];
-  const close = r.indicators?.quote?.[0]?.close ?? [];
+  // Cours ajustés (dividendes réinvestis) quand on les demande et qu'ils existent.
+  const close = (adjusted ? r.indicators?.adjclose?.[0]?.adjclose : undefined) ?? r.indicators?.quote?.[0]?.close ?? [];
   // Cours en pence (Londres) convertis en livres.
   const factor = currency === "GBp" || currency === "GBX" ? 0.01 : 1;
   if (factor !== 1) currency = "GBP";

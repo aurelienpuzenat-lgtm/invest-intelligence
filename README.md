@@ -122,6 +122,15 @@ Les articles des 7 derniers jours sur les entreprises que tu détiens ou suis, p
 
 Levées de fonds annoncées par les startups, repérées automatiquement dans les flux RSS publics de médias spécialisés : Maddyness (France), EU-Startups (Europe), TechCrunch Venture (monde). Le montant cité dans l'article est affiché tel quel. Tu peux suivre des mots-clés (nom de startup, secteur). Un guide explique comment un particulier peut investir dans une startup (financement participatif agréé, FCPI/FIP, business angels, sociétés cotées de capital-investissement) et les risques, avec les liens de vérification de l'AMF et de l'ESMA. Aucune clé nécessaire.
 
+## Simulateur d'investissement
+
+Tu indiques une somme, une durée et un mode de versement (en une fois ou étalé chaque mois). Le simulateur compare trois répartitions types (prudente, équilibrée, dynamique) et, si tu veux, ta propre répartition :
+- **par le passé** : rendement moyen, volatilité, pire baisse et pire année glissante, calculés sur l'historique mensuel réel (ajusté des dividendes) d'ETF repères : MSCI World (IWDA), obligations euro (IEAG), monétaire euro (XEON) et bitcoin (BTC-EUR), via Yahoo Finance, avec solution de secours en dollars ;
+- **pour le futur** : une fourchette (8 cas sur 10) et une valeur médiane obtenues en rejouant au hasard 2 000 fois des périodes de 12 mois réellement observées, avec la probabilité de finir sous la somme versée ;
+- **avec ton portefeuille** : ta répartition actuelle par grande classe et ce qu'elle deviendrait après l'investissement.
+
+Frais, impôts et inflation ne sont pas déduits. Ce sont des ordres de grandeur, pas des prévisions ni un conseil personnalisé.
+
 ## Futures introductions en Bourse
 
 Calendrier des introductions des 30 derniers jours et des 3 prochains mois (sources : le calendrier public de Nasdaq, sans clé ; Finnhub si ta clé gratuite est enregistrée ; et la recherche officielle de la SEC, dossiers S-1/F-1 et prospectus 424B4, si ton e-mail de contact SEC est renseigné ; le tout fusionné sans doublon), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine. Un encadré indique l'état de chaque source (nombre de lignes, date, erreur éventuelle) : si le calendrier est vide, tu sais pourquoi. Finnhub est interrogé par tranches de 30 jours, et une réponse vide est redemandée au bout de 30 minutes au lieu de 6 heures.
