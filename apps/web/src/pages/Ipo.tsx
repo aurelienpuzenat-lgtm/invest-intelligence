@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type IpoResponse, type IpoRow } from "../lib/api";
+import { api, type IpoResponse, type IpoRow, type IpoSourceStatus } from "../lib/api";
 import { fmtDate, fmtDateTime } from "../lib/format";
 
 const STATUS: Record<IpoRow["status"], { label: string; hint: string; cls: string }> = {
@@ -20,6 +20,13 @@ const raised = (r: IpoRow) => {
   if (r.totalValue !== null) return big(r.totalValue);
   if (r.priceLow === null || r.priceHigh === null || r.shares === null) return "–";
   return `≈ ${big(((r.priceLow + r.priceHigh) / 2) * r.shares)}`;
+};
+/** Pour un dossier déposé ou retiré, la date affichée est celle du dépôt ou du retrait, pas une date de cotation. */
+const dateLabel = (r: IpoRow) => {
+  if (!r.date) return "Non fixée";
+  if (r.status === "filed") return `Déposé le ${fmtDate(r.date)}`;
+  if (r.status === "withdrawn") return `Retirée le ${fmtDate(r.date)}`;
+  return fmtDate(r.date);
 };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -69,14 +76,12 @@ export default function IpoPage() {
             Une introduction est souvent très volatile les premiers jours, et les particuliers n'y ont pas toujours accès au prix d'introduction.
           </p>
         </div>
-        {d.hasKey && <button className="btn-ghost" disabled={busy} onClick={refresh}>{busy ? "Actualisation…" : "Actualiser"}</button>}
+        <button className="btn-ghost" disabled={busy} onClick={refresh}>{busy ? "Actualisation…" : "Actualiser"}</button>
       </div>
 
-      {!d.hasKey ? (
-        <div className="card border-warn/40 text-sm text-muted">
-          Ce calendrier utilise ta clé Finnhub gratuite. Ajoute-la dans <Link className="underline" to="/parametres">Paramètres › Fournisseurs de données</Link>.
-        </div>
-      ) : (
+      <SourcesStatus sources={d.sources ?? []} total={d.rows.length} hasKey={d.hasKey} />
+
+      {d.rows.length > 0 && (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-lg border border-line p-0.5">
@@ -105,7 +110,7 @@ export default function IpoPage() {
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={`${r.name}-${r.date}-${i}`} className="cursor-pointer hover:bg-panel2" onClick={() => setSelected(r)}>
-                    <td className="whitespace-nowrap">{r.date ? fmtDate(r.date) : "Non fixée"}</td>
+                    <td className="whitespace-nowrap">{dateLabel(r)}</td>
                     <td><span className="font-medium">{r.name}</span>{r.symbol && <span className="text-muted"> {r.symbol}</span>}</td>
                     <td className="text-muted">{r.exchange ?? "–"}</td>
                     <td><span className={`rounded px-1.5 py-0.5 text-xs ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
@@ -119,6 +124,7 @@ export default function IpoPage() {
             <p className={`mt-2 text-xs ${d.stale ? "text-warn" : "text-muted"}`}>
               Source : {d.source}, période du {fmtDate(d.from)} au {fmtDate(d.to)}, données du {fmtDateTime(d.fetchedAt)}.
               {d.stale && d.error ? ` Actualisation impossible (${d.error}), dernières données connues affichées.` : ""}
+              {d.error && !d.stale ? ` Problème signalé : ${d.error}.` : ""}
               {" "}Couverture surtout américaine (Nasdaq, NYSE) : les introductions européennes peuvent manquer. Montants en dollars ; « ≈ » = estimation (milieu de fourchette × nombre d'actions).
             </p>
           </div>
@@ -150,7 +156,7 @@ function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string
           <p className="mt-2 text-sm text-muted">{st.hint}</p>
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-          <div><dt className="text-xs text-muted">Date</dt><dd>{r.date ? fmtDate(r.date) : "Non fixée"}</dd></div>
+          <div><dt className="text-xs text-muted">Date</dt><dd>{dateLabel(r)}</dd></div>
           <div><dt className="text-xs text-muted">Prix annoncé</dt><dd>{priceRange(r)}</dd></div>
           <div><dt className="text-xs text-muted">Nombre d'actions proposées</dt><dd>{r.shares?.toLocaleString("fr-FR") ?? "–"}</dd></div>
           <div>
@@ -168,10 +174,36 @@ function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string
           </ul>
         </div>
         <p className="mt-4 text-xs text-muted">
-          Source : {source}, données du {fmtDateTime(fetchedAt)}.{" "}
+          Source : {r.source ?? source}, données du {fmtDateTime(fetchedAt)}.{" "}
           <a className="underline" href={edgar} target="_blank" rel="noreferrer noopener">Chercher le prospectus sur le site de la SEC</a>
         </p>
       </div>
+    </div>
+  );
+}
+
+function SourcesStatus({ sources, total, hasKey }: { sources: IpoSourceStatus[]; total: number; hasKey: boolean }) {
+  const allFailed = total === 0 && sources.some((s) => s.error);
+  return (
+    <div className={`card text-sm ${total === 0 ? "border-warn/40" : ""}`}>
+      <div className="font-medium">{total === 0 ? (allFailed ? "Calendrier indisponible pour le moment" : "Aucune introduction trouvée par les sources") : `${total} introduction${total > 1 ? "s" : ""} trouvée${total > 1 ? "s" : ""}`}</div>
+      <ul className="mt-2 space-y-1 text-xs text-muted">
+        {sources.map((s) => (
+          <li key={s.name}>
+            <span className={s.error && s.count === 0 ? "text-down" : s.used ? "text-up" : ""}>{s.error && s.count === 0 ? "✕" : s.used ? "✓" : "–"}</span>{" "}
+            <span className="text-text">{s.name}</span>
+            {s.used && !s.error && ` : ${s.count} ligne${s.count > 1 ? "s" : ""}, données du ${fmtDateTime(s.fetchedAt)}`}
+            {s.error && ` : ${s.stale ? "actualisation impossible, anciennes données gardées" : "échec"} (${s.error})`}
+            {s.note && <span> · {s.note}</span>}
+          </li>
+        ))}
+      </ul>
+      {!hasKey && (
+        <p className="mt-2 text-xs text-muted">
+          Facultatif : une clé Finnhub gratuite ajoute une deuxième source. Ajoute-la dans <Link className="underline" to="/parametres">Paramètres › Fournisseurs de données</Link>.
+        </p>
+      )}
+      {allFailed && <p className="mt-2 text-xs text-muted">Réessaie avec « Actualiser » dans quelques minutes. Aucune donnée n'est inventée en attendant.</p>}
     </div>
   );
 }

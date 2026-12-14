@@ -1,9 +1,13 @@
+import { sql } from "../db.js";
 import { getJson } from "../providers/http.js";
 import { cached } from "./market.js";
 import { getProviderKey } from "./settings.js";
 
-const SOURCE = "Finnhub (finnhub.io), calendrier des introductions en Bourse";
+const FINNHUB = "Finnhub (finnhub.io)";
+const NASDAQ = "Nasdaq (nasdaq.com, calendrier des IPO)";
 const TTL = 6 * 3600_000;
+/** Une réponse vide est redemandée au bout de 30 min, pour ne pas rester bloqué 6 h sur un calendrier vide. */
+const EMPTY_TTL = 30 * 60_000;
 
 export interface IpoRow {
   date: string | null;
@@ -15,6 +19,17 @@ export interface IpoRow {
   priceHigh: number | null;
   shares: number | null;
   totalValue: number | null;
+  source?: string;
+}
+
+export interface IpoSourceStatus {
+  name: string;
+  used: boolean;
+  count: number;
+  fetchedAt: string | null;
+  stale: boolean;
+  error: string | null;
+  note: string | null;
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
@@ -24,9 +39,24 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 function parsePrice(p: unknown): [number | null, number | null] {
   if (typeof p === "number") return [num(p), num(p)];
   if (typeof p !== "string" || !p.trim()) return [null, null];
-  const parts = p.split("-").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x > 0);
+  const parts = p.replace(/[$,\s]/g, "").split("-").map(Number).filter((x) => Number.isFinite(x) && x > 0);
   if (parts.length === 0) return [null, null];
   return [Math.min(...parts), Math.max(...parts)];
+}
+
+/** « $17,250,000 » ou « 1,500,000 » → nombre. */
+function parseAmount(v: unknown): number | null {
+  if (typeof v === "number") return num(v);
+  if (typeof v !== "string") return null;
+  return num(Number(v.replace(/[$,\s]/g, "")));
+}
+
+/** « 12/16/2026 » (format américain) ou « 2026-12-16 » → « 2026-12-16 ». */
+function parseUsDate(v: unknown): string | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[1]!.padStart(2, "0")}-${m[2]!.padStart(2, "0")}`;
+  return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
 }
 
 export function mapIpo(r: Record<string, unknown>): IpoRow {
@@ -42,25 +72,185 @@ export function mapIpo(r: Record<string, unknown>): IpoRow {
     priceHigh: hi,
     shares: num(r.numberOfShares),
     totalValue: num(r.totalSharesValue),
+    source: FINNHUB,
   };
 }
 
-/** Introductions des 30 derniers jours et des 3 prochains mois (données en cache 6 h). */
+type NasdaqRaw = Record<string, unknown>;
+export interface NasdaqCalendar {
+  data?: {
+    priced?: { rows?: NasdaqRaw[] | null } | null;
+    upcoming?: { upcomingTable?: { rows?: NasdaqRaw[] | null } | null } | null;
+    filed?: { rows?: NasdaqRaw[] | null } | null;
+    withdrawn?: { rows?: NasdaqRaw[] | null } | null;
+  } | null;
+}
+
+export function mapNasdaq(r: NasdaqRaw, status: IpoRow["status"]): IpoRow {
+  const [lo, hi] = parsePrice(r.proposedSharePrice);
+  const date =
+    status === "priced" ? parseUsDate(r.pricedDate)
+    : status === "expected" ? parseUsDate(r.expectedPriceDate)
+    : status === "withdrawn" ? parseUsDate(r.withdrawDate) ?? parseUsDate(r.filedDate)
+    : parseUsDate(r.filedDate);
+  const sym = typeof r.proposedTickerSymbol === "string" && r.proposedTickerSymbol.trim() ? r.proposedTickerSymbol.trim() : null;
+  const ex = typeof r.proposedExchange === "string" && r.proposedExchange.trim() ? r.proposedExchange.trim() : null;
+  return {
+    date,
+    name: String(r.companyName ?? sym ?? "Société sans nom").trim(),
+    symbol: sym,
+    exchange: ex,
+    status,
+    priceLow: lo,
+    priceHigh: hi,
+    shares: parseAmount(r.sharesOffered),
+    totalValue: parseAmount(r.dollarValueOfSharesOffered),
+    source: NASDAQ,
+  };
+}
+
+export function parseNasdaq(j: NasdaqCalendar): IpoRow[] {
+  const d = j.data ?? {};
+  return [
+    ...(d.priced?.rows ?? []).map((r) => mapNasdaq(r, "priced")),
+    ...(d.upcoming?.upcomingTable?.rows ?? []).map((r) => mapNasdaq(r, "expected")),
+    ...(d.filed?.rows ?? []).map((r) => mapNasdaq(r, "filed")),
+    ...(d.withdrawn?.rows ?? []).map((r) => mapNasdaq(r, "withdrawn")),
+  ];
+}
+
+const NASDAQ_HEADERS = {
+  "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  "accept-language": "en-US,en;q=0.9",
+  origin: "https://www.nasdaq.com",
+  referer: "https://www.nasdaq.com/",
+};
+
+/** Durée de cache : courte si la dernière réponse enregistrée était vide. */
+async function ttlFor(key: string, force: boolean): Promise<number> {
+  if (force) return 5 * 60_000;
+  const [row] = await sql<{ n: number | null }[]>`
+    SELECT CASE WHEN jsonb_typeof(data) = 'array' THEN jsonb_array_length(data) END AS n FROM market_cache WHERE key = ${key}`;
+  return row && row.n === 0 ? EMPTY_TTL : TTL;
+}
+
+async function load(key: string, force: boolean, source: string, fetcher: () => Promise<IpoRow[]>, note: string | null = null): Promise<{ rows: IpoRow[]; status: IpoSourceStatus }> {
+  try {
+    const c = await cached(key, await ttlFor(key, force), fetcher, source);
+    return { rows: c.data, status: { name: source, used: true, count: c.data.length, fetchedAt: c.fetchedAt, stale: c.stale, error: c.error, note } };
+  } catch (e) {
+    return { rows: [], status: { name: source, used: true, count: 0, fetchedAt: null, stale: false, error: (e as Error).message, note } };
+  }
+}
+
+/** Finnhub, interrogé par tranches de 30 jours (une seule requête sur 4 mois peut revenir vide). */
+async function fromFinnhub(key: string, from: Date, to: Date): Promise<IpoRow[]> {
+  const out: IpoRow[] = [];
+  const errors: string[] = [];
+  let ok = 0;
+  for (let start = from; start < to; start = new Date(start.getTime() + 30 * 86_400_000)) {
+    const end = new Date(Math.min(start.getTime() + 29 * 86_400_000, to.getTime()));
+    try {
+      const r = await getJson<{ ipoCalendar?: Record<string, unknown>[] | null }>(
+        "Finnhub",
+        `https://finnhub.io/api/v1/calendar/ipo?from=${day(start)}&to=${day(end)}`,
+        { "X-Finnhub-Token": key },
+      );
+      out.push(...(r.ipoCalendar ?? []).map(mapIpo));
+      ok++;
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+  }
+  if (ok === 0 && errors.length) throw new Error(errors[0]);
+  return out;
+}
+
+/** Nasdaq : calendrier public, sans clé, mois par mois (mois précédent, en cours et 3 suivants). */
+async function fromNasdaq(now: Date): Promise<IpoRow[]> {
+  const out: IpoRow[] = [];
+  const errors: string[] = [];
+  let ok = 0;
+  for (let k = -1; k <= 3; k++) {
+    const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1));
+    const ym = `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`;
+    try {
+      const j = await getJson<NasdaqCalendar>("Nasdaq", `https://api.nasdaq.com/api/ipo/calendar?date=${ym}`, NASDAQ_HEADERS);
+      out.push(...parseNasdaq(j));
+      ok++;
+    } catch (e) {
+      errors.push((e as Error).message.replace("clé API refusée ou permissions insuffisantes", "accès refusé par le site"));
+    }
+  }
+  if (ok === 0 && errors.length) throw new Error(errors[0]);
+  return out;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(incorporated|inc|corp|corporation|ltd|limited|plc|holdings?|group|co|sa|nv|ag)$/g, "");
+const RANK: Record<IpoRow["status"], number> = { priced: 4, expected: 3, withdrawn: 2, filed: 1, other: 0 };
+
+/** Fusionne les deux sources : une même société (symbole ou nom) n'apparaît qu'une fois, en gardant la ligne la plus avancée. */
+export function mergeIpo(lists: IpoRow[][]): IpoRow[] {
+  const byKey = new Map<string, IpoRow>();
+  for (const r of lists.flat()) {
+    const k = r.symbol ? `s:${r.symbol.toUpperCase()}` : `n:${norm(r.name)}`;
+    const prev = byKey.get(k) ?? (r.symbol ? byKey.get(`n:${norm(r.name)}`) : undefined);
+    if (!prev) {
+      byKey.set(k, r);
+      if (r.symbol) byKey.set(`n:${norm(r.name)}`, r);
+      continue;
+    }
+    // Complète la ligne existante sans inventer : seules des valeurs publiées par l'une des sources sont reprises.
+    const best = RANK[r.status] > RANK[prev.status] ? r : prev;
+    const other = best === r ? prev : r;
+    const merged: IpoRow = {
+      ...best,
+      symbol: best.symbol ?? other.symbol,
+      exchange: best.exchange ?? other.exchange,
+      priceLow: best.priceLow ?? other.priceLow,
+      priceHigh: best.priceHigh ?? other.priceHigh,
+      shares: best.shares ?? other.shares,
+      totalValue: best.totalValue ?? other.totalValue,
+      source: best.source === other.source ? best.source : `${best.source} + ${other.source}`,
+    };
+    for (const [kk, v] of byKey) if (v === prev) byKey.set(kk, merged);
+    byKey.set(k, merged);
+  }
+  return [...new Set(byKey.values())];
+}
+
+/** Introductions des 30 derniers jours et des 3 prochains mois, Finnhub (si clé) + Nasdaq (sans clé). */
 export async function ipoCalendar(userId: number, force = false) {
   const key = await getProviderKey(userId, "finnhub");
-  if (!key) return { hasKey: false, source: SOURCE, fetchedAt: null, stale: false, error: null, from: null, to: null, rows: [] as IpoRow[] };
   const now = new Date();
-  const from = day(new Date(now.getTime() - 30 * 86_400_000));
-  const to = day(new Date(now.getTime() + 90 * 86_400_000));
-  const c = await cached(
-    `fh:ipo:${from.slice(0, 10)}`,
-    force ? 5 * 60_000 : TTL,
-    async () => {
-      const r = await getJson<{ ipoCalendar?: Record<string, unknown>[] }>("Finnhub", `https://finnhub.io/api/v1/calendar/ipo?from=${from}&to=${to}`, { "X-Finnhub-Token": key });
-      return (r.ipoCalendar ?? []).map(mapIpo);
-    },
-    SOURCE,
-  );
-  const rows = [...c.data].sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
-  return { hasKey: true, source: SOURCE, fetchedAt: c.fetchedAt, stale: c.stale, error: c.error, from, to, rows };
+  const fromD = new Date(now.getTime() - 30 * 86_400_000);
+  const toD = new Date(now.getTime() + 90 * 86_400_000);
+  const from = day(fromD);
+  const to = day(toD);
+
+  const [fh, nq] = await Promise.all([
+    key
+      ? load(`fh:ipo2:${from}`, force, FINNHUB, () => fromFinnhub(key, fromD, toD))
+      : Promise.resolve({ rows: [] as IpoRow[], status: { name: FINNHUB, used: false, count: 0, fetchedAt: null, stale: false, error: null, note: "Pas de clé Finnhub enregistrée : source non utilisée." } satisfies IpoSourceStatus }),
+    load(`nq:ipo:${from.slice(0, 7)}`, force, NASDAQ, () => fromNasdaq(now), "Calendrier public sans clé (service non officiel, peut changer)."),
+  ]);
+
+  const rows = mergeIpo([fh.rows, nq.rows])
+    .filter((r) => !r.date || (r.date >= from && r.date <= to))
+    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
+  const sources = [fh.status, nq.status];
+  const used = sources.filter((s) => s.used && (s.count > 0 || !s.error));
+  const fetched = sources.map((s) => s.fetchedAt).filter(Boolean) as string[];
+  const errors = sources.filter((s) => s.error).map((s) => `${s.name} : ${s.error}`);
+  return {
+    hasKey: Boolean(key),
+    source: (used.length ? used : sources.filter((s) => s.used)).map((s) => s.name).join(" + "),
+    fetchedAt: fetched.sort().at(-1) ?? null,
+    stale: sources.some((s) => s.stale),
+    error: errors.length ? errors.join(" · ") : null,
+    from,
+    to,
+    rows,
+    sources,
+  };
 }

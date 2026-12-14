@@ -163,10 +163,11 @@ export interface AnalysisDetail {
 export interface IpoRow {
   date: string | null; name: string; symbol: string | null; exchange: string | null;
   status: "expected" | "priced" | "filed" | "withdrawn" | "other";
-  priceLow: number | null; priceHigh: number | null; shares: number | null; totalValue: number | null;
+  priceLow: number | null; priceHigh: number | null; shares: number | null; totalValue: number | null; source?: string;
 }
+export interface IpoSourceStatus { name: string; used: boolean; count: number; fetchedAt: string | null; stale: boolean; error: string | null; note: string | null }
 export interface IpoResponse {
-  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[];
+  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[]; sources?: IpoSourceStatus[];
 }
 
 export interface Flag { id: string; severity: "eleve" | "moyen"; title: string; detail: string; value: number; threshold: string; field: string }
