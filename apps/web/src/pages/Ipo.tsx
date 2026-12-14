@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type IpoResponse, type IpoRow, type IpoSourceStatus, type IpoTrace } from "../lib/api";
+import { api, type IpoResponse, type IpoRow, type IpoSourceStatus, type IpoTrace, type IpoAnalysis, type IpoAnalysisState } from "../lib/api";
 import { fmtDate, fmtDateTime } from "../lib/format";
 
 const STATUS: Record<IpoRow["status"], { label: string; hint: string; cls: string }> = {
@@ -30,11 +30,38 @@ const dateLabel = (r: IpoRow) => {
 };
 /** « À venir » : tout ce qui n'a pas encore eu lieu, y compris les dossiers déposés sans date fixée. */
 const isUpcoming = (r: IpoRow, t: string) => r.status === "filed" || (r.status !== "withdrawn" && (r.date ?? "9999") >= t);
+/** Même clé que le serveur : symbole, sinon nom simplifié. */
+const normName = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(incorporated|inc|corp|corporation|ltd|limited|plc|holdings?|group|co|sa|nv|ag)$/g, "");
+const keyOf = (r: IpoRow) => (r.symbol ? `s:${r.symbol.toUpperCase()}` : `n:${normName(r.name)}`);
+const BAND: Record<IpoAnalysis["result"]["band"], { label: string; cls: string }> = {
+  solide: { label: "Dossier solide", cls: "bg-up/15 text-up" },
+  mitige: { label: "Dossier mitigé", cls: "bg-warn/15 text-warn" },
+  fragile: { label: "Dossier fragile", cls: "bg-down/15 text-down" },
+  insuffisant: { label: "Données insuffisantes", cls: "bg-panel2 text-muted" },
+};
+const money = (n: number | null, cur: string | null) => {
+  if (n === null) return "n.d.";
+  const c = cur === "USD" || !cur ? "$" : ` ${cur}`;
+  return Math.abs(n) >= 1e9 ? `${(n / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} Md${c}` : `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M${c}`;
+};
+const critValue = (c: IpoAnalysis["result"]["criteria"][number]) => {
+  if (c.value === null) return "n.d.";
+  if (c.id === "revenueSize" || c.id === "raise") return money(c.value, "USD");
+  if (c.id === "price") return `${c.value.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} $`;
+  if (c.id === "exchange") return c.value >= 1 ? "Compartiment principal" : c.value >= 0.7 ? "Nasdaq (compartiment non précisé)" : "Petit compartiment";
+  return `${c.value > 0 ? "+" : ""}${c.value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+};
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function IpoPage() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["ipo"], queryFn: () => api<IpoResponse>("/api/ipo") });
+  const q = useQuery({
+    queryKey: ["ipo"],
+    queryFn: () => api<IpoResponse>("/api/ipo"),
+    refetchInterval: (query) => (query.state.data?.analysis?.running ? 5000 : false),
+  });
+  const [sortBy, setSortBy] = useState<"date" | "score">("date");
+  const byKey = useMemo(() => new Map((q.data?.analysis?.items ?? []).map((a) => [a.key, a])), [q.data]);
   const [tab, setTab] = useState<"upcoming" | "recent">("upcoming");
   const [status, setStatus] = useState<string>("");
   const [exchange, setExchange] = useState<string>("");
@@ -71,13 +98,17 @@ export default function IpoPage() {
       .filter((r) => !exchange || r.exchange === exchange)
       .filter((r) => !s || r.name.toLowerCase().includes(s) || (r.symbol ?? "").toLowerCase().includes(s))
       .sort((a, b) => {
+        if (sortBy === "score") {
+          const sa = byKey.get(keyOf(a))?.result.score ?? -1, sb = byKey.get(keyOf(b))?.result.score ?? -1;
+          if (sa !== sb) return sb - sa;
+        }
         if (tab === "recent") return (b.date ?? "").localeCompare(a.date ?? "");
         // Dates annoncées d'abord (la plus proche en premier), puis les dossiers déposés (le plus récent en premier).
         const fa = a.status === "filed", fb = b.status === "filed";
         if (fa !== fb) return fa ? 1 : -1;
         return fa ? (b.date ?? "").localeCompare(a.date ?? "") : (a.date ?? "9999").localeCompare(b.date ?? "9999");
       });
-  }, [q.data, tab, status, exchange, search]);
+  }, [q.data, tab, status, exchange, search, sortBy, byKey]);
   const exchanges = useMemo(() => [...new Set((q.data?.rows ?? []).map((r) => r.exchange).filter(Boolean) as string[])].sort(), [q.data]);
 
   if (q.isLoading) return <div className="text-muted">Chargement du calendrier…</div>;
@@ -99,6 +130,8 @@ export default function IpoPage() {
 
       <SourcesStatus sources={d.sources ?? []} total={d.rows.length} hasKey={d.hasKey} hasSec={d.hasSecContact ?? true} accountEmail={d.accountEmail ?? null} onSaved={refresh} />
 
+      {d.analysis && d.rows.length > 0 && <TopCard state={d.analysis} rows={d.rows} hasSec={d.hasSecContact ?? false} onPick={setSelected} />}
+
       {d.rows.length > 0 && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -118,12 +151,16 @@ export default function IpoPage() {
               <option value="">Toutes les places</option>
               {exchanges.map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
+            <select className="input max-w-[14rem]" value={sortBy} onChange={(e) => setSortBy(e.target.value as "date" | "score")}>
+              <option value="date">Trier par date</option>
+              <option value="score">Trier par note du dossier</option>
+            </select>
           </div>
 
           <div className="card overflow-x-auto">
             <table className="data">
               <thead>
-                <tr><th>Date</th><th>Entreprise</th><th>Place</th><th>Statut</th><th className="text-right">Prix annoncé</th><th className="text-right">Montant levé</th></tr>
+                <tr><th>Date</th><th>Entreprise</th><th>Place</th><th>Statut</th><th className="text-right">Prix annoncé</th><th className="text-right">Montant levé</th><th className="text-right">Note du dossier</th></tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => (
@@ -134,10 +171,11 @@ export default function IpoPage() {
                     <td><span className={`rounded px-1.5 py-0.5 text-xs ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
                     <td className="whitespace-nowrap text-right tabular-nums">{priceRange(r)}</td>
                     <td className="whitespace-nowrap text-right tabular-nums">{raised(r)}</td>
+                    <td className="whitespace-nowrap text-right"><ScoreChip a={byKey.get(keyOf(r))} running={!!d.analysis?.running} /></td>
                   </tr>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={6} className="py-6 text-center text-muted">
+                  <tr><td colSpan={7} className="py-6 text-center text-muted">
                     {tab === "upcoming" && counts.recent > 0 && !status && !exchange && !search
                       ? `Aucune introduction à venir ni dossier en attente selon les sources. ${counts.recent} ligne${counts.recent > 1 ? "s" : ""} dans l'onglet « Déjà réalisées ou retirées ».`
                       : "Aucune introduction dans cette sélection."}
@@ -157,12 +195,12 @@ export default function IpoPage() {
 
       <TraceBox trace={d.trace ?? []} />
 
-      {selected && <IpoPanel r={selected} source={d.source} fetchedAt={d.fetchedAt} onClose={() => setSelected(null)} />}
+      {selected && <IpoPanel r={selected} a={byKey.get(keyOf(selected)) ?? null} analysisSource={d.analysis?.source ?? null} analysisAt={d.analysis?.fetchedAt ?? null} source={d.source} fetchedAt={d.fetchedAt} onClose={() => setSelected(null)} />}
     </div>
   );
 }
 
-function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string; fetchedAt: string | null; onClose: () => void }) {
+function IpoPanel({ r, a, analysisSource, analysisAt, source, fetchedAt, onClose }: { r: IpoRow; a: IpoAnalysis | null; analysisSource: string | null; analysisAt: string | null; source: string; fetchedAt: string | null; onClose: () => void }) {
   const st = STATUS[r.status];
   const edgar = `https://www.sec.gov/cgi-bin/browse-edgar?company=${encodeURIComponent(r.name)}&type=S-1&dateb=&owner=include&count=40`;
   const mid = r.priceLow !== null && r.priceHigh !== null ? (r.priceLow + r.priceHigh) / 2 : null;
@@ -191,6 +229,7 @@ function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string
             {r.totalValue === null && valueEstimate !== null && <dd className="text-xs text-muted">estimé : milieu de fourchette × nombre d'actions</dd>}
           </div>
         </dl>
+        {a ? <AnalysisBlock a={a} source={analysisSource} at={analysisAt} /> : <p className="mt-4 text-xs text-muted">Analyse du dossier pas encore disponible pour cette société.</p>}
         <div className="mt-4 rounded-lg border border-warn/40 p-3 text-sm text-muted">
           <div className="text-xs font-medium text-warn">À savoir</div>
           <ul className="mt-1 list-disc space-y-1 pl-4">
@@ -276,5 +315,116 @@ function TraceBox({ trace }: { trace: IpoTrace[] }) {
       <button className="btn-ghost mt-2" onClick={copy}>{copied ? "Copié ✓" : "Copier le journal"}</button>
       <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded border border-line p-2">{text}</pre>
     </details>
+  );
+}
+
+function ScoreChip({ a, running }: { a: IpoAnalysis | undefined; running: boolean }) {
+  if (!a) return <span className="text-xs text-muted">{running ? "en cours…" : "–"}</span>;
+  const b = BAND[a.result.band];
+  return <span className={`rounded px-1.5 py-0.5 text-xs ${b.cls}`}>{a.result.score === null ? "n.d." : `${a.result.score}/100`}</span>;
+}
+
+function TopCard({ state, rows, hasSec, onPick }: { state: IpoAnalysisState; rows: IpoRow[]; hasSec: boolean; onPick: (r: IpoRow) => void }) {
+  const t = today();
+  const items = new Map(state.items.map((a) => [a.key, a]));
+  const top = rows
+    .filter((r) => isUpcoming(r, t))
+    .map((r) => ({ r, a: items.get(keyOf(r)) }))
+    .filter((x): x is { r: IpoRow; a: IpoAnalysis } => !!x.a && x.a.result.score !== null)
+    .sort((x, y) => y.a.result.score! - x.a.result.score!)
+    .slice(0, 5);
+  const run = state.lastRun;
+  return (
+    <div className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">Les dossiers les mieux notés</h2>
+        <p className="text-xs text-muted">
+          Note sur 100 calculée sur des faits publiés : croissance, rentabilité et solidité d'après les comptes déposés à la SEC avec le prospectus,
+          puis taille de l'opération, prix et compartiment de cotation. Elle sert à choisir quels prospectus lire en premier.
+          Ce n'est pas une recommandation d'achat et elle ne prédit pas l'évolution du cours.
+        </p>
+      </div>
+      {!hasSec ? (
+        <p className="text-sm text-muted">L'analyse utilise la SEC : active-la avec le bouton « Utiliser mon e-mail de connexion » ci-dessus.</p>
+      ) : top.length === 0 ? (
+        <p className="text-sm text-muted">
+          {state.running ? "Analyse en cours (environ 1 à 3 minutes)…" : "Aucun dossier à venir n'a encore de comptes publiés en données structurées à la SEC. Cela arrive souvent tant que la fourchette de prix n'est pas annoncée."}
+        </p>
+      ) : (
+        <ol className="space-y-2">
+          {top.map(({ r, a }, i) => (
+            <li key={a.key} className="flex cursor-pointer flex-wrap items-center gap-2 rounded-lg border border-line p-2 hover:bg-panel2" onClick={() => onPick(r)}>
+              <span className="w-5 text-muted">{i + 1}.</span>
+              <span className={`rounded px-1.5 py-0.5 text-xs ${BAND[a.result.band].cls}`}>{a.result.score}/100</span>
+              <span className="font-medium">{r.name}</span>
+              {r.symbol && <span className="text-muted">{r.symbol}</span>}
+              <span className="text-xs text-muted">
+                {a.accounts?.revenue != null && `CA ${money(a.accounts.revenue, a.accounts.currency)}`}
+                {a.result.criteria.find((c) => c.id === "growth")?.value != null && ` · croissance ${critValue(a.result.criteria.find((c) => c.id === "growth")!)}`}
+                {a.accounts?.netIncome != null && (a.accounts.netIncome >= 0 ? " · bénéficiaire" : " · en perte")}
+                {r.date && ` · ${dateLabel(r)}`}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="text-xs text-muted">
+        {state.running ? "Analyse en cours… " : ""}
+        {run && !state.running && (run.status === "error" ? <span className="text-down">Dernière analyse en échec ({fmtDateTime(run.startedAt)}) : {run.message} </span> : `Dernière analyse : ${fmtDateTime(run.finishedAt ?? run.startedAt)}, ${run.message ?? ""}. `)}
+        Source : {state.source}. Mise à jour automatique une fois par jour et à chaque « Actualiser ».
+      </p>
+    </div>
+  );
+}
+
+function AnalysisBlock({ a, source, at }: { a: IpoAnalysis; source: string | null; at: string | null }) {
+  const b = BAND[a.result.band];
+  const ac = a.accounts;
+  return (
+    <div className="mt-4 space-y-3 rounded-lg border border-line p-3 text-sm">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium">Analyse du dossier</span>
+        <span className={`rounded px-1.5 py-0.5 text-xs ${b.cls}`}>{a.result.score === null ? b.label : `${a.result.score}/100 · ${b.label}`}</span>
+      </div>
+      {ac && (
+        <p className="text-xs text-muted">
+          Exercice clos le {ac.fiscalEnd ? fmtDate(ac.fiscalEnd) : "n.d."} : chiffre d'affaires {money(ac.revenue, ac.currency)}
+          {ac.revenuePrev !== null && ` (année précédente ${money(ac.revenuePrev, ac.currency)})`}, résultat net {money(ac.netIncome, ac.currency)},
+          trésorerie {money(ac.cash, ac.currency)}.
+        </p>
+      )}
+      {a.result.strengths.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-4 text-xs text-up">{a.result.strengths.map((w) => <li key={w}>{w}</li>)}</ul>
+      )}
+      {a.result.warnings.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-4 text-xs text-warn">{a.result.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+      )}
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted">Détail des critères ({Math.round(a.result.coverage * 100)} % des critères disponibles)</summary>
+        <table className="mt-2 w-full text-xs [&_td]:border-t [&_td]:border-line [&_td]:py-1.5 [&_td]:pr-2 [&_td]:align-top">
+          <tbody>
+            {a.result.criteria.map((c) => (
+              <tr key={c.id} title={c.rule}>
+                <td>{c.label}<div className="text-muted">{c.rule}</div></td>
+                <td className="whitespace-nowrap text-right tabular-nums">{critValue(c)}</td>
+                <td className="whitespace-nowrap text-right tabular-nums">{c.score === null ? "–" : `${(c.score * c.weight).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} / ${c.weight}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+      {a.sinceIpo && (
+        <p className="text-xs text-muted">
+          Depuis l'introduction (information, non notée) : prix d'introduction {a.sinceIpo.ipoPrice.toLocaleString("fr-FR")} $, dernière clôture {a.sinceIpo.lastClose.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} $ le {fmtDate(a.sinceIpo.lastDay)},
+          soit {a.sinceIpo.changePct > 0 ? "+" : ""}{a.sinceIpo.changePct.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %. Source : {a.sinceIpo.source}. Les performances passées ne préjugent pas des performances futures.
+        </p>
+      )}
+      {a.note && <p className="text-xs text-muted">{a.note}</p>}
+      <p className="text-xs text-muted">
+        Source : {source ?? "SEC EDGAR"}{at ? `, analyse du ${fmtDateTime(at)}` : ""}.{" "}
+        {a.filingsUrl && <a className="underline" href={a.filingsUrl} target="_blank" rel="noreferrer noopener">Voir tous les documents déposés par la société</a>}
+      </p>
+      <p className="text-xs text-muted">Note informative, pas un conseil en investissement. Une introduction en Bourse peut perdre une grande partie de sa valeur.</p>
+    </div>
   );
 }

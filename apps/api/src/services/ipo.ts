@@ -23,6 +23,8 @@ export interface IpoRow {
   shares: number | null;
   totalValue: number | null;
   source?: string;
+  /** Numéro d'entreprise à la SEC, quand la source le donne. */
+  cik?: string | null;
 }
 
 /** Journal technique des derniers appels (sans clé ni e-mail), affiché sur la page pour diagnostiquer un calendrier vide. */
@@ -233,7 +235,7 @@ export function mapSecHits(hits: EftsHit[], status: "filed" | "priced"): IpoRow[
     if (prev && (prev.date ?? "") >= src.file_date) continue;
     byCik.set(cik, {
       date: src.file_date.slice(0, 10), name, symbol: ticker, exchange: null, status,
-      priceLow: null, priceHigh: null, shares: null, totalValue: null, source: SEC,
+      priceLow: null, priceHigh: null, shares: null, totalValue: null, source: SEC, cik: src.ciks?.[0] ?? null,
     });
   }
   return [...byCik.values()];
@@ -263,7 +265,7 @@ async function fromSec(contact: string, from: string, to: string): Promise<IpoRo
   return [...mapSecHits(priced, "priced"), ...mapSecHits(filed, "filed")];
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(incorporated|inc|corp|corporation|ltd|limited|plc|holdings?|group|co|sa|nv|ag)$/g, "");
+export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(incorporated|inc|corp|corporation|ltd|limited|plc|holdings?|group|co|sa|nv|ag)$/g, "");
 const RANK: Record<IpoRow["status"], number> = { priced: 4, expected: 3, withdrawn: 2, filed: 1, other: 0 };
 
 /** Fusionne les deux sources : une même société (symbole ou nom) n'apparaît qu'une fois, en gardant la ligne la plus avancée. */
@@ -283,6 +285,7 @@ export function mergeIpo(lists: IpoRow[][]): IpoRow[] {
     const merged: IpoRow = {
       ...best,
       symbol: best.symbol ?? other.symbol,
+      cik: best.cik ?? other.cik ?? null,
       exchange: best.exchange ?? other.exchange,
       priceLow: best.priceLow ?? other.priceLow,
       priceHigh: best.priceHigh ?? other.priceHigh,

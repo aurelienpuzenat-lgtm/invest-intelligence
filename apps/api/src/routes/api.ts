@@ -7,13 +7,14 @@ import { sql } from "../db.js";
 import { bitpandaCheck } from "../providers/bitpanda.js";
 import { t212Detect } from "../providers/trading212.js";
 import { saveImport } from "../services/importer.js";
-import { runJob } from "../services/jobs.js";
+import { lastJobRun, runJob } from "../services/jobs.js";
 import { computeDashboard, computeHistory } from "../services/portfolio.js";
 import { updatePrices } from "../services/prices.js";
 import { DEFAULT_PROFILE, getSetting, PROVIDERS, providerKeyStatus, setProviderKey, setSetting } from "../services/settings.js";
 import { syncAccount } from "../services/sync.js";
 import { cryptoOverview } from "../services/market.js";
 import { ipoCalendar } from "../services/ipo.js";
+import { ipoAnalysisState, refreshIpoAnalysis } from "../services/ipoAnalysis.js";
 import { flagsOverview } from "../services/flags.js";
 import { newsOverview, refreshCompanyNews } from "../services/news.js";
 import { setStartupKeywords, startupsOverview } from "../services/startups.js";
@@ -318,9 +319,22 @@ export async function apiRoutes(app: FastifyInstance) {
   });
 
   // ---------- Calendrier des introductions en Bourse ----------
+  const startIpoAnalysis = (userId: number) => {
+    void runJob("ipo-analyse", async () => ({ result: null, message: await refreshIpoAnalysis(userId) }));
+  };
   app.get("/api/ipo", async (req, reply) => {
     try {
-      return await ipoCalendar(uid(req), (req.query as { force?: string }).force === "1");
+      const force = (req.query as { force?: string }).force === "1";
+      const cal = await ipoCalendar(uid(req), force);
+      let a = await ipoAnalysisState(uid(req));
+      const lastRun = await lastJobRun("ipo-analyse");
+      const recentError = lastRun?.status === "error" && Date.now() - Date.parse(lastRun.startedAt) < 30 * 60_000;
+      // Analyse lancée en arrière-plan : au premier passage, une fois par jour, ou sur « Actualiser ».
+      if (cal.hasSecContact && !a.running && (force || (a.needsRefresh && !recentError))) {
+        startIpoAnalysis(uid(req));
+        a = { ...a, running: true };
+      }
+      return { ...cal, analysis: { ...a, lastRun } };
     } catch (e) {
       return reply.code(502).send({ error: `Calendrier indisponible : ${(e as Error).message}` });
     }

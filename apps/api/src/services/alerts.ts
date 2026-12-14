@@ -219,7 +219,7 @@ export async function checkAlerts(userId: number): Promise<string> {
       WHERE status = 'error'`;
     const accNames = new Map((await sql<{ id: number; name: string; platform: string }[]>`SELECT id, name, platform FROM accounts`).map((a) => [Number(a.id), `${a.platform === "trading212" ? "Trading 212" : "Bitpanda"} ${a.name}`]));
     const label = (job: string) => {
-      const named: Record<string, string> = { prices: "mise à jour des cours", pepites: "analyse des pépites du marché", opportunites: "cours des Opportunités du moment", analysis: "notes des actions" };
+      const named: Record<string, string> = { prices: "mise à jour des cours", pepites: "analyse des pépites du marché", opportunites: "cours des Opportunités du moment", analysis: "notes des actions", "ipo-analyse": "analyse des futures introductions en Bourse" };
       if (named[job]) return named[job];
       const m = /^sync-(history-)?(\d+)$/.exec(job);
       if (m) return `${m[1] ? "historique" : "synchronisation"} ${accNames.get(Number(m[2])) ?? `compte ${m[2]}`}`;

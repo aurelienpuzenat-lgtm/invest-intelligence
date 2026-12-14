@@ -165,10 +165,20 @@ export interface IpoRow {
   status: "expected" | "priced" | "filed" | "withdrawn" | "other";
   priceLow: number | null; priceHigh: number | null; shares: number | null; totalValue: number | null; source?: string;
 }
+export interface IpoScore { score: number | null; coverage: number; band: "solide" | "mitige" | "fragile" | "insuffisant"; criteria: Criterion[]; warnings: string[]; strengths: string[] }
+export interface IpoAccounts { fiscalEnd: string | null; currency: string | null; revenue: number | null; revenuePrev: number | null; netIncome: number | null; operatingCashFlow: number | null; assets: number | null; equity: number | null; cash: number | null }
+export interface IpoAnalysis {
+  key: string; name: string; cik: string | null; filingsUrl: string | null; accounts: IpoAccounts | null; result: IpoScore;
+  sinceIpo: { ipoPrice: number; lastClose: number; lastDay: string; changePct: number; source: string } | null; note: string | null;
+}
+export interface IpoAnalysisState {
+  running: boolean; fetchedAt: string | null; source: string; items: IpoAnalysis[];
+  lastRun: { startedAt: string; finishedAt: string | null; status: "ok" | "error" | "running"; message: string | null } | null;
+}
 export interface IpoTrace { at: string; provider: string; url: string; ok: boolean; ms: number; detail: string }
 export interface IpoSourceStatus { name: string; used: boolean; count: number; fetchedAt: string | null; stale: boolean; error: string | null; note: string | null }
 export interface IpoResponse {
-  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[]; sources?: IpoSourceStatus[]; hasSecContact?: boolean; accountEmail?: string | null; trace?: IpoTrace[];
+  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[]; sources?: IpoSourceStatus[]; hasSecContact?: boolean; accountEmail?: string | null; trace?: IpoTrace[]; analysis?: IpoAnalysisState;
 }
 
 export interface Flag { id: string; severity: "eleve" | "moyen"; title: string; detail: string; value: number; threshold: string; field: string }
