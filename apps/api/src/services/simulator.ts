@@ -2,6 +2,7 @@ import { alignMonthly, backtest, MODEL_ALLOCATIONS, normalize, portfolioReturns,
 import { fetchYahooMonthly } from "../providers/yahoo.js";
 import { accountsOverview } from "./accounts.js";
 import { cached } from "./market.js";
+import { simIdeas } from "./simIdeas.js";
 
 const SOURCE = "Yahoo Finance (finance.yahoo.com), cours mensuels ajustés des dividendes, service non officiel";
 const TTL = 7 * 24 * 3600_000;
@@ -73,8 +74,14 @@ export async function simulate(userId: number, req: SimRequest) {
     }
   } catch { /* comptes non disponibles */ }
 
+  let ideas = null;
+  try {
+    ideas = await simIdeas(userId);
+  } catch { /* exemples facultatifs */ }
+
   return {
     input: req,
+    ideas,
     source: SOURCE,
     classes: loaded.map(({ closes: _c, ...l }) => l),
     profiles,

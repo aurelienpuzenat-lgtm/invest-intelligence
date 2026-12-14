@@ -9,8 +9,11 @@ interface Backtest { from: string; to: string; months: number; annualReturn: num
 interface Projection { invested: number; p10: number; p50: number; p90: number; probLoss: number; fan: Array<{ year: number; invested: number; p10: number; p50: number; p90: number }> }
 interface Profile { id: string; label: string; description: string; alloc: Alloc; error: string | null; backtest: Backtest | null; projection: Projection | null; warnings: string[] }
 interface ClassInfo { id: ClassId; label: string; symbol: string | null; name: string | null; currency: string | null; fetchedAt: string | null; first: string | null; last: string | null; error: string | null }
+interface Idea { name: string; symbol: string | null; share: number | null; why: string; from: string; link: string | null }
+interface Ideas { actions: Idea[]; obligations: Idea[]; monetaire: Idea[]; crypto: Idea[]; ipo: Idea[]; startups: Idea[]; excluded: string[]; rules: string[] }
 interface SimResponse {
   input: { amount: number; horizonYears: number; spreadMonths: number };
+  ideas: Ideas | null;
   source: string; classes: ClassInfo[]; profiles: Profile[]; custom: Profile | null;
   current: { total: number; asOf: string; split: Record<string, number> } | null;
 }
@@ -36,6 +39,7 @@ export default function SimulateurPage() {
   const [data, setData] = useState<SimResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [picked, setPicked] = useState("equilibree");
 
   const customTotal = IDS.reduce((s, k) => s + (Number(custom[k]) || 0), 0);
   const run = async () => {
@@ -68,8 +72,8 @@ export default function SimulateurPage() {
       <div>
         <h1 className="text-2xl font-semibold">Simulateur d'investissement</h1>
         <p className="max-w-3xl text-sm text-muted">
-          Indique une somme et une durée : le simulateur montre comment des répartitions types se seraient comportées par le passé,
-          et une fourchette de résultats possibles si l'avenir ressemblait au passé. Ce sont des ordres de grandeur, pas des prévisions ni un conseil personnalisé.
+          Indique une somme et une durée. Le simulateur te montre ce qu'elle pourrait devenir selon 3 façons de la répartir, avec des exemples concrets.
+          Ce sont des ordres de grandeur, pas des prévisions ni un conseil personnalisé.
         </p>
       </div>
 
@@ -129,24 +133,151 @@ export default function SimulateurPage() {
 
       {data && (
         <>
-          <div className="grid gap-4 lg:grid-cols-3">
-            {profiles.map((p) => <ProfileCard key={p.id} p={p} input={data.input} />)}
+          <div className="card space-y-4">
+            <h2 className="text-lg font-semibold">
+              Avec {fmtEur(data.input.amount, true)}{data.input.spreadMonths > 1 ? ` versés sur ${data.input.spreadMonths} mois` : ""}, dans {data.input.horizonYears} an{data.input.horizonYears > 1 ? "s" : ""}, tu pourrais avoir environ :
+            </h2>
+            <RangeChart profiles={profiles} invested={data.input.amount} picked={picked} onPick={setPicked} />
+            <div className="grid gap-3 md:grid-cols-3">
+              {profiles.map((p) => <SimpleCard key={p.id} p={p} active={p.id === picked} onPick={() => setPicked(p.id)} />)}
+            </div>
+            <p className="text-xs text-muted">Fourchette = 8 cas sur 10 si l'avenir ressemblait au passé. Ce ne sont pas des prévisions. Frais, impôts et inflation non déduits.</p>
           </div>
-          {data.current && <CurrentPortfolio current={data.current} amount={data.input.amount} profiles={profiles} />}
-          <div className="card text-sm">
-            <h2 className="font-semibold">Et concrètement ?</h2>
-            <p className="mt-1 text-muted">
-              Chaque classe est mesurée ici avec un fonds indiciel (ETF) très diffusé, cité comme repère de calcul et non comme recommandation.
-              Pour étudier des titres précis, l'application propose déjà :{" "}
-              <Link className="underline" to="/opportunites">Opportunités du moment</Link>,{" "}
-              <Link className="underline" to="/pepites">Pépites du marché</Link>,{" "}
-              <Link className="underline" to="/ipo">Futures IPO</Link> (dossiers notés) et{" "}
-              <Link className="underline" to="/a-eviter">Investissements à éviter</Link>. Tu peux aussi poser la question à l'<Link className="underline" to="/assistant">Assistant IA</Link>.
-            </p>
-          </div>
-          <Sources classes={data.classes} source={data.source} />
+
+          {data.ideas && profiles.find((p) => p.id === picked) && (
+            <Examples p={profiles.find((p) => p.id === picked)!} amount={data.input.amount} ideas={data.ideas} />
+          )}
+
+          <details className="card">
+            <summary className="cursor-pointer text-sm font-medium">Voir les détails (chiffres du passé, ton portefeuille, sources)</summary>
+            <div className="mt-4 space-y-4">
+              <div className="grid gap-4 lg:grid-cols-3">
+                {profiles.map((p) => <ProfileCard key={p.id} p={p} input={data.input} />)}
+              </div>
+              {data.current && <CurrentPortfolio current={data.current} amount={data.input.amount} profiles={profiles} />}
+              <Sources classes={data.classes} source={data.source} />
+            </div>
+          </details>
         </>
       )}
+    </div>
+  );
+}
+
+const risk = (p: Profile) => {
+  const dd = p.backtest?.maxDrawdown ?? 0;
+  return dd > -0.12 ? { label: "Risque faible", cls: "bg-up/15 text-up" } : dd > -0.3 ? { label: "Risque moyen", cls: "bg-warn/15 text-warn" } : { label: "Risque élevé", cls: "bg-down/15 text-down" };
+};
+
+function SimpleCard({ p, active, onPick }: { p: Profile; active: boolean; onPick: () => void }) {
+  const r = risk(p);
+  return (
+    <button className={`rounded-lg border p-3 text-left ${active ? "border-accent bg-panel2" : "border-line hover:bg-panel2"}`} onClick={onPick}>
+      <div className="flex items-center justify-between">
+        <span className="font-semibold">{p.label}</span>
+        {p.projection && <span className={`rounded px-1.5 py-0.5 text-xs ${r.cls}`}>{r.label}</span>}
+      </div>
+      {p.error ? (
+        <p className="mt-1 text-sm text-down">{p.error}</p>
+      ) : p.projection && p.backtest ? (
+        <>
+          <p className="mt-1 text-sm">Entre <b>{fmtEur(p.projection.p10, true)}</b> et <b>{fmtEur(p.projection.p90, true)}</b>.</p>
+          <p className="text-sm text-muted">Le plus probable : environ {fmtEur(p.projection.p50, true)}.</p>
+          <p className="mt-1 text-xs text-muted">Dans le passé, elle a déjà baissé de {Math.abs(Math.round(p.backtest.maxDrawdown * 100))} % avant de remonter.</p>
+        </>
+      ) : null}
+      <p className="mt-2 text-xs text-accent">{active ? "Exemple concret affiché ci-dessous ↓" : "Voir un exemple concret"}</p>
+    </button>
+  );
+}
+
+/** Un seul graphique : la fourchette de chaque répartition, la valeur la plus probable et la somme versée. */
+function RangeChart({ profiles, invested, picked, onPick }: { profiles: Profile[]; invested: number; picked: string; onPick: (id: string) => void }) {
+  const ok = profiles.filter((p) => p.projection);
+  if (!ok.length) return null;
+  const max = Math.max(...ok.map((p) => p.projection!.p90), invested) * 1.08;
+  const W = 640, row = 34, left = 110, H = ok.length * row + 26;
+  const x = (v: number) => left + (v / max) * (W - left - 10);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full max-w-3xl" role="img" aria-label="Fourchette de résultats par répartition">
+      <line x1={x(invested)} x2={x(invested)} y1={4} y2={H - 18} stroke="#a3a3a3" strokeDasharray="4 3" />
+      <text x={x(invested)} y={H - 4} fontSize={11} fill="#9ca3af" textAnchor="middle">somme versée {fmtEur(invested, true)}</text>
+      {ok.map((p, i) => {
+        const y = 10 + i * row;
+        const pr = p.projection!;
+        const on = p.id === picked;
+        return (
+          <g key={p.id} onClick={() => onPick(p.id)} style={{ cursor: "pointer" }}>
+            <text x={0} y={y + 13} fontSize={13} fill={on ? "#e5e7eb" : "#9ca3af"} fontWeight={on ? 600 : 400}>{p.label}</text>
+            <rect x={x(pr.p10)} y={y + 2} width={Math.max(2, x(pr.p90) - x(pr.p10))} height={16} rx={8} fill="#4f8cff" opacity={on ? 0.55 : 0.25} />
+            <circle cx={x(pr.p50)} cy={y + 10} r={5} fill="#4f8cff" />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Examples({ p, amount, ideas }: { p: Profile; amount: number; ideas: Ideas }) {
+  const groups: Array<{ id: ClassId; title: string; items: Idea[] }> = [
+    { id: "actions", title: "Actions et ETF", items: ideas.actions },
+    { id: "obligations", title: "Obligations", items: ideas.obligations },
+    { id: "monetaire", title: "Épargne de court terme", items: ideas.monetaire },
+    { id: "crypto", title: "Cryptomonnaies", items: ideas.crypto },
+  ];
+  const watch = [...ideas.ipo, ...ideas.startups];
+  return (
+    <div className="card space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold">Exemple concret pour la répartition « {p.label} »</h2>
+        <p className="text-xs text-muted">Pistes à étudier tirées des rubriques de l'application, pas un conseil : vérifie chaque produit avant d'acheter.</p>
+      </div>
+      {groups.map((g) => {
+        const part = (p.alloc[g.id] ?? 0) * amount;
+        if (part <= 0) return null;
+        return (
+          <div key={g.id}>
+            <div className="flex items-baseline justify-between border-b border-line pb-1">
+              <span className="font-medium"><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: CLASS[g.id].color }} />{g.title}</span>
+              <span className="tabular-nums text-sm">{fmtEur(part, true)}</span>
+            </div>
+            <ul className="mt-1 space-y-1">
+              {g.items.filter((i) => i.share).map((i) => (
+                <li key={i.name} className="flex items-start justify-between gap-3 text-sm">
+                  <div>
+                    <span>{i.name}</span>{i.symbol && <span className="text-muted"> {i.symbol}</span>}
+                    <div className="text-xs text-muted">
+                      {i.why} {i.link ? <Link className="underline" to={i.link}>{i.from}</Link> : <span>{i.from}</span>}
+                    </div>
+                  </div>
+                  <span className="whitespace-nowrap tabular-nums">{fmtEur(part * (i.share ?? 0), true)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      {watch.length > 0 && (
+        <div>
+          <div className="border-b border-line pb-1 font-medium">À surveiller (pas de montant : pas encore achetables en Bourse)</div>
+          <ul className="mt-1 space-y-1 text-sm">
+            {watch.map((i) => (
+              <li key={i.name}>
+                {i.name}{i.symbol && <span className="text-muted"> {i.symbol}</span>}
+                <div className="text-xs text-muted">
+                  {i.why}{" "}
+                  {i.link?.startsWith("http") ? <a className="underline" href={i.link} target="_blank" rel="noreferrer noopener">{i.from}</a> : i.link ? <Link className="underline" to={i.link}>{i.from}</Link> : i.from}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <details className="text-xs text-muted">
+        <summary className="cursor-pointer">Comment cet exemple est construit</summary>
+        <ul className="mt-1 list-disc space-y-0.5 pl-4">{ideas.rules.map((r) => <li key={r}>{r}</li>)}</ul>
+        {ideas.excluded.length > 0 && <p className="mt-1">Écartés car signalés dans Investissements à éviter : {ideas.excluded.join(", ")}.</p>}
+      </details>
     </div>
   );
 }
