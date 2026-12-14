@@ -187,12 +187,12 @@ async function fromFinnhub(key: string, from: Date, to: Date): Promise<IpoRow[]>
   return out;
 }
 
-/** Nasdaq : calendrier public, sans clé, mois par mois (mois précédent, en cours et 3 suivants). */
+/** Nasdaq : calendrier public, sans clé, mois par mois (3 mois passés, mois en cours et 3 suivants : les dossiers déposés restent utiles plusieurs mois). */
 async function fromNasdaq(now: Date): Promise<IpoRow[]> {
   const out: IpoRow[] = [];
   const errors: string[] = [];
   let ok = 0;
-  for (let k = -1; k <= 3; k++) {
+  for (let k = -3; k <= 3; k++) {
     const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1));
     const ym = `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`;
     try {
@@ -326,7 +326,8 @@ export async function ipoCalendar(userId: number, force = false) {
   const [tr] = await sql<{ data: IpoTrace[] }[]>`SELECT data FROM market_cache WHERE key = ${traceKey}`;
 
   const rows = mergeIpo([fh.rows, nq.rows, sec.rows])
-    .filter((r) => !r.date || (r.date >= from && r.date <= to))
+    // Un dossier déposé reste d'actualité tant que l'introduction n'a pas eu lieu : on le garde même s'il date d'avant la période.
+    .filter((r) => !r.date || r.status === "filed" || (r.date >= from && r.date <= to))
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
   const sources = [fh.status, nq.status, sec.status];
   const used = sources.filter((s) => s.used && (s.count > 0 || !s.error));
@@ -344,5 +345,7 @@ export async function ipoCalendar(userId: number, force = false) {
     sources,
     trace: tr?.data ?? [],
     hasSecContact: Boolean(contact),
+    // E-mail de connexion, proposé (jamais envoyé sans clic) comme contact SEC.
+    accountEmail: contact ? null : ((await sql<{ email: string }[]>`SELECT email FROM users WHERE id = ${userId}`)[0]?.email ?? null),
   };
 }

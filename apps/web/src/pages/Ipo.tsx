@@ -28,6 +28,8 @@ const dateLabel = (r: IpoRow) => {
   if (r.status === "withdrawn") return `Retirée le ${fmtDate(r.date)}`;
   return fmtDate(r.date);
 };
+/** « À venir » : tout ce qui n'a pas encore eu lieu, y compris les dossiers déposés sans date fixée. */
+const isUpcoming = (r: IpoRow, t: string) => r.status === "filed" || (r.status !== "withdrawn" && (r.date ?? "9999") >= t);
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function IpoPage() {
@@ -52,7 +54,7 @@ export default function IpoPage() {
   const counts = useMemo(() => {
     const t = today();
     const all = q.data?.rows ?? [];
-    return { upcoming: all.filter((r) => (r.date ?? "9999") >= t).length, recent: all.filter((r) => (r.date ?? "") < t).length };
+    return { upcoming: all.filter((r) => isUpcoming(r, t)).length, recent: all.filter((r) => !isUpcoming(r, t)).length };
   }, [q.data]);
   // Rien d'annoncé à venir mais des lignes récentes : on les montre directement plutôt qu'un tableau vide.
   useEffect(() => {
@@ -64,11 +66,17 @@ export default function IpoPage() {
     const t = today();
     const s = search.trim().toLowerCase();
     return all
-      .filter((r) => (tab === "upcoming" ? (r.date ?? "9999") >= t : (r.date ?? "") < t))
+      .filter((r) => (tab === "upcoming" ? isUpcoming(r, t) : !isUpcoming(r, t)))
       .filter((r) => !status || r.status === status)
       .filter((r) => !exchange || r.exchange === exchange)
       .filter((r) => !s || r.name.toLowerCase().includes(s) || (r.symbol ?? "").toLowerCase().includes(s))
-      .sort((a, b) => (tab === "upcoming" ? 1 : -1) * (a.date ?? "").localeCompare(b.date ?? ""));
+      .sort((a, b) => {
+        if (tab === "recent") return (b.date ?? "").localeCompare(a.date ?? "");
+        // Dates annoncées d'abord (la plus proche en premier), puis les dossiers déposés (le plus récent en premier).
+        const fa = a.status === "filed", fb = b.status === "filed";
+        if (fa !== fb) return fa ? 1 : -1;
+        return fa ? (b.date ?? "").localeCompare(a.date ?? "") : (a.date ?? "9999").localeCompare(b.date ?? "9999");
+      });
   }, [q.data, tab, status, exchange, search]);
   const exchanges = useMemo(() => [...new Set((q.data?.rows ?? []).map((r) => r.exchange).filter(Boolean) as string[])].sort(), [q.data]);
 
@@ -89,7 +97,7 @@ export default function IpoPage() {
         <button className="btn-ghost" disabled={busy} onClick={refresh}>{busy ? "Actualisation…" : "Actualiser"}</button>
       </div>
 
-      <SourcesStatus sources={d.sources ?? []} total={d.rows.length} hasKey={d.hasKey} hasSec={d.hasSecContact ?? true} />
+      <SourcesStatus sources={d.sources ?? []} total={d.rows.length} hasKey={d.hasKey} hasSec={d.hasSecContact ?? true} accountEmail={d.accountEmail ?? null} onSaved={refresh} />
 
       {d.rows.length > 0 && (
         <>
@@ -97,7 +105,7 @@ export default function IpoPage() {
             <div className="flex rounded-lg border border-line p-0.5">
               {(["upcoming", "recent"] as const).map((t) => (
                 <button key={t} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? "bg-panel2 text-text" : "text-muted"}`} onClick={() => setTab(t)}>
-                  {t === "upcoming" ? `À venir, 3 mois (${counts.upcoming})` : `Récentes, 30 jours (${counts.recent})`}
+                  {t === "upcoming" ? `À venir et dossiers déposés (${counts.upcoming})` : `Déjà réalisées ou retirées (${counts.recent})`}
                 </button>
               ))}
             </div>
@@ -131,7 +139,7 @@ export default function IpoPage() {
                 {rows.length === 0 && (
                   <tr><td colSpan={6} className="py-6 text-center text-muted">
                     {tab === "upcoming" && counts.recent > 0 && !status && !exchange && !search
-                      ? `Aucune date d'introduction annoncée par les sources pour les 3 prochains mois. ${counts.recent} ligne${counts.recent > 1 ? "s" : ""} dans l'onglet « Récentes ».`
+                      ? `Aucune introduction à venir ni dossier en attente selon les sources. ${counts.recent} ligne${counts.recent > 1 ? "s" : ""} dans l'onglet « Déjà réalisées ou retirées ».`
                       : "Aucune introduction dans cette sélection."}
                   </td></tr>
                 )}
@@ -200,7 +208,19 @@ function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string
   );
 }
 
-function SourcesStatus({ sources, total, hasKey, hasSec }: { sources: IpoSourceStatus[]; total: number; hasKey: boolean; hasSec: boolean }) {
+function SourcesStatus({ sources, total, hasKey, hasSec, accountEmail, onSaved }: { sources: IpoSourceStatus[]; total: number; hasKey: boolean; hasSec: boolean; accountEmail: string | null; onSaved: () => Promise<void> }) {
+  const [secMsg, setSecMsg] = useState<string | null>(null);
+  const useEmail = async () => {
+    if (!accountEmail) return;
+    try {
+      await api("/api/pepites/contact", { method: "PUT", body: { contact: accountEmail } });
+      setSecMsg("Adresse enregistrée. Interrogation de la SEC…");
+      await onSaved();
+      setSecMsg(null);
+    } catch (e) {
+      setSecMsg((e as Error).message);
+    }
+  };
   const allFailed = total === 0 && sources.some((s) => s.error);
   return (
     <div className={`card text-sm ${total === 0 ? "border-warn/40" : ""}`}>
@@ -223,7 +243,13 @@ function SourcesStatus({ sources, total, hasKey, hasSec }: { sources: IpoSourceS
       )}
       {!hasSec && (
         <p className="mt-2 text-xs text-muted">
-          Facultatif : renseigne ton e-mail de contact SEC en haut de la page <Link className="underline" to="/pepites">Pépites du marché</Link> pour ajouter la source officielle de la SEC.
+          La SEC (source officielle) demande une adresse e-mail de contact dans chaque requête. Elle n'est envoyée qu'à la SEC.
+          {accountEmail ? (
+            <button className="btn ml-2" onClick={() => void useEmail()}>Utiliser mon e-mail de connexion ({accountEmail})</button>
+          ) : (
+            <> Renseigne-la en haut de la page <Link className="underline" to="/pepites">Pépites du marché</Link>.</>
+          )}
+          {secMsg && <span className="ml-2">{secMsg}</span>}
         </p>
       )}
       {allFailed && <p className="mt-2 text-xs text-muted">Réessaie avec « Actualiser » dans quelques minutes. Aucune donnée n'est inventée en attendant.</p>}

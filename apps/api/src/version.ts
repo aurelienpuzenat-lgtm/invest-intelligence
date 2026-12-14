@@ -1,2 +1,2 @@
 /** Version affichée dans l'interface (à incrémenter à chaque livraison). */
-export const APP_VERSION = "0.16.2 (14/12/2026)";
+export const APP_VERSION = "0.16.3 (14/12/2026)";
