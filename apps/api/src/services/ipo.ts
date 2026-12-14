@@ -1,5 +1,5 @@
 import { sql } from "../db.js";
-import { getJson } from "../providers/http.js";
+import { getJson as rawGetJson } from "../providers/http.js";
 import { cached } from "./market.js";
 import { getProviderKey } from "./settings.js";
 import { getSecContact } from "./pepites.js";
@@ -23,6 +23,23 @@ export interface IpoRow {
   shares: number | null;
   totalValue: number | null;
   source?: string;
+}
+
+/** Journal technique des derniers appels (sans clé ni e-mail), affiché sur la page pour diagnostiquer un calendrier vide. */
+export interface IpoTrace { at: string; provider: string; url: string; ok: boolean; ms: number; detail: string }
+let trace: IpoTrace[] = [];
+
+async function getJson<T>(provider: string, url: string, headers: Record<string, string> = {}, timeoutMs?: number): Promise<T> {
+  const t0 = Date.now();
+  try {
+    const r = await rawGetJson<T>(provider, url, headers, timeoutMs);
+    const txt = JSON.stringify(r) ?? "null";
+    trace.push({ at: new Date().toISOString(), provider, url, ok: true, ms: Date.now() - t0, detail: `${txt.length} caractères : ${txt.slice(0, 400)}` });
+    return r;
+  } catch (e) {
+    trace.push({ at: new Date().toISOString(), provider, url, ok: false, ms: Date.now() - t0, detail: (e as Error).message });
+    throw e;
+  }
 }
 
 export interface IpoSourceStatus {
@@ -132,7 +149,7 @@ const NASDAQ_HEADERS = {
 
 /** Durée de cache : courte si la dernière réponse enregistrée était vide. */
 async function ttlFor(key: string, force: boolean): Promise<number> {
-  if (force) return 5 * 60_000;
+  if (force) return 0; // « Actualiser » : toujours un nouvel appel
   const [row] = await sql<{ n: number | null }[]>`
     SELECT CASE WHEN jsonb_typeof(data) = 'array' THEN jsonb_array_length(data) END AS n FROM market_cache WHERE key = ${key}`;
   return row && row.n === 0 ? EMPTY_TTL : TTL;
@@ -281,6 +298,7 @@ export function mergeIpo(lists: IpoRow[][]): IpoRow[] {
 
 /** Introductions des 30 derniers jours et des 3 prochains mois, Finnhub (si clé) + Nasdaq (sans clé). */
 export async function ipoCalendar(userId: number, force = false) {
+  trace = [];
   const key = await getProviderKey(userId, "finnhub");
   const now = new Date();
   const fromD = new Date(now.getTime() - 30 * 86_400_000);
@@ -299,6 +317,14 @@ export async function ipoCalendar(userId: number, force = false) {
       : Promise.resolve({ rows: [] as IpoRow[], status: { name: SEC, used: false, count: 0, fetchedAt: null, stale: false, error: null, note: "Adresse e-mail de contact SEC non renseignée (page Pépites du marché) : source non utilisée." } satisfies IpoSourceStatus }),
   ]);
 
+  // Garde le journal du dernier vrai appel (les lectures en cache n'en produisent pas).
+  const traceKey = `ipo:trace:${userId}`;
+  if (trace.length) {
+    await sql`INSERT INTO market_cache (key, data, source, fetched_at) VALUES (${traceKey}, ${sql.json(trace as never)}, 'journal', now())
+      ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`;
+  }
+  const [tr] = await sql<{ data: IpoTrace[] }[]>`SELECT data FROM market_cache WHERE key = ${traceKey}`;
+
   const rows = mergeIpo([fh.rows, nq.rows, sec.rows])
     .filter((r) => !r.date || (r.date >= from && r.date <= to))
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
@@ -316,6 +342,7 @@ export async function ipoCalendar(userId: number, force = false) {
     to,
     rows,
     sources,
+    trace: tr?.data ?? [],
     hasSecContact: Boolean(contact),
   };
 }

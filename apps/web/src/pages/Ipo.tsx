@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type IpoResponse, type IpoRow, type IpoSourceStatus } from "../lib/api";
+import { api, type IpoResponse, type IpoRow, type IpoSourceStatus, type IpoTrace } from "../lib/api";
 import { fmtDate, fmtDateTime } from "../lib/format";
 
 const STATUS: Record<IpoRow["status"], { label: string; hint: string; cls: string }> = {
@@ -147,6 +147,8 @@ export default function IpoPage() {
         </>
       )}
 
+      <TraceBox trace={d.trace ?? []} />
+
       {selected && <IpoPanel r={selected} source={d.source} fetchedAt={d.fetchedAt} onClose={() => setSelected(null)} />}
     </div>
   );
@@ -226,5 +228,27 @@ function SourcesStatus({ sources, total, hasKey, hasSec }: { sources: IpoSourceS
       )}
       {allFailed && <p className="mt-2 text-xs text-muted">Réessaie avec « Actualiser » dans quelques minutes. Aucune donnée n'est inventée en attendant.</p>}
     </div>
+  );
+}
+
+function TraceBox({ trace }: { trace: IpoTrace[] }) {
+  const [copied, setCopied] = useState(false);
+  if (!trace.length) return null;
+  const text = trace.map((t) => `${t.at} ${t.ok ? "OK" : "ÉCHEC"} ${t.provider} ${t.ms} ms\n${t.url}\n${t.detail}`).join("\n\n");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <details className="card text-xs text-muted">
+      <summary className="cursor-pointer">Détails techniques du dernier appel ({trace.length} requêtes), utiles si le calendrier reste vide</summary>
+      <p className="mt-2">Ce journal ne contient ni clé API ni adresse e-mail. Tu peux le copier et me l'envoyer.</p>
+      <button className="btn-ghost mt-2" onClick={copy}>{copied ? "Copié ✓" : "Copier le journal"}</button>
+      <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded border border-line p-2">{text}</pre>
+    </details>
   );
 }
