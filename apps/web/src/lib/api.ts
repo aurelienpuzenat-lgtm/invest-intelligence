@@ -167,7 +167,7 @@ export interface IpoRow {
 }
 export interface IpoSourceStatus { name: string; used: boolean; count: number; fetchedAt: string | null; stale: boolean; error: string | null; note: string | null }
 export interface IpoResponse {
-  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[]; sources?: IpoSourceStatus[];
+  hasKey: boolean; source: string; fetchedAt: string | null; stale: boolean; error: string | null; from: string | null; to: string | null; rows: IpoRow[]; sources?: IpoSourceStatus[]; hasSecContact?: boolean;
 }
 
 export interface Flag { id: string; severity: "eleve" | "moyen"; title: string; detail: string; value: number; threshold: string; field: string }

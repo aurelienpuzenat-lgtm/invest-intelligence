@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type IpoResponse, type IpoRow, type IpoSourceStatus } from "../lib/api";
 import { fmtDate, fmtDateTime } from "../lib/format";
@@ -49,6 +49,16 @@ export default function IpoPage() {
     }
   };
 
+  const counts = useMemo(() => {
+    const t = today();
+    const all = q.data?.rows ?? [];
+    return { upcoming: all.filter((r) => (r.date ?? "9999") >= t).length, recent: all.filter((r) => (r.date ?? "") < t).length };
+  }, [q.data]);
+  // Rien d'annoncé à venir mais des lignes récentes : on les montre directement plutôt qu'un tableau vide.
+  useEffect(() => {
+    if (counts.upcoming === 0 && counts.recent > 0) setTab("recent");
+  }, [counts.upcoming, counts.recent]);
+
   const rows = useMemo(() => {
     const all = q.data?.rows ?? [];
     const t = today();
@@ -79,7 +89,7 @@ export default function IpoPage() {
         <button className="btn-ghost" disabled={busy} onClick={refresh}>{busy ? "Actualisation…" : "Actualiser"}</button>
       </div>
 
-      <SourcesStatus sources={d.sources ?? []} total={d.rows.length} hasKey={d.hasKey} />
+      <SourcesStatus sources={d.sources ?? []} total={d.rows.length} hasKey={d.hasKey} hasSec={d.hasSecContact ?? true} />
 
       {d.rows.length > 0 && (
         <>
@@ -87,7 +97,7 @@ export default function IpoPage() {
             <div className="flex rounded-lg border border-line p-0.5">
               {(["upcoming", "recent"] as const).map((t) => (
                 <button key={t} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? "bg-panel2 text-text" : "text-muted"}`} onClick={() => setTab(t)}>
-                  {t === "upcoming" ? "À venir (3 mois)" : "Récentes (30 jours)"}
+                  {t === "upcoming" ? `À venir, 3 mois (${counts.upcoming})` : `Récentes, 30 jours (${counts.recent})`}
                 </button>
               ))}
             </div>
@@ -118,7 +128,13 @@ export default function IpoPage() {
                     <td className="whitespace-nowrap text-right tabular-nums">{raised(r)}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-muted">Aucune introduction dans cette sélection.</td></tr>}
+                {rows.length === 0 && (
+                  <tr><td colSpan={6} className="py-6 text-center text-muted">
+                    {tab === "upcoming" && counts.recent > 0 && !status && !exchange && !search
+                      ? `Aucune date d'introduction annoncée par les sources pour les 3 prochains mois. ${counts.recent} ligne${counts.recent > 1 ? "s" : ""} dans l'onglet « Récentes ».`
+                      : "Aucune introduction dans cette sélection."}
+                  </td></tr>
+                )}
               </tbody>
             </table>
             <p className={`mt-2 text-xs ${d.stale ? "text-warn" : "text-muted"}`}>
@@ -182,7 +198,7 @@ function IpoPanel({ r, source, fetchedAt, onClose }: { r: IpoRow; source: string
   );
 }
 
-function SourcesStatus({ sources, total, hasKey }: { sources: IpoSourceStatus[]; total: number; hasKey: boolean }) {
+function SourcesStatus({ sources, total, hasKey, hasSec }: { sources: IpoSourceStatus[]; total: number; hasKey: boolean; hasSec: boolean }) {
   const allFailed = total === 0 && sources.some((s) => s.error);
   return (
     <div className={`card text-sm ${total === 0 ? "border-warn/40" : ""}`}>
@@ -201,6 +217,11 @@ function SourcesStatus({ sources, total, hasKey }: { sources: IpoSourceStatus[];
       {!hasKey && (
         <p className="mt-2 text-xs text-muted">
           Facultatif : une clé Finnhub gratuite ajoute une deuxième source. Ajoute-la dans <Link className="underline" to="/parametres">Paramètres › Fournisseurs de données</Link>.
+        </p>
+      )}
+      {!hasSec && (
+        <p className="mt-2 text-xs text-muted">
+          Facultatif : renseigne ton e-mail de contact SEC en haut de la page <Link className="underline" to="/pepites">Pépites du marché</Link> pour ajouter la source officielle de la SEC.
         </p>
       )}
       {allFailed && <p className="mt-2 text-xs text-muted">Réessaie avec « Actualiser » dans quelques minutes. Aucune donnée n'est inventée en attendant.</p>}

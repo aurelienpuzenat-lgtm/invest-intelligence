@@ -2,9 +2,12 @@ import { sql } from "../db.js";
 import { getJson } from "../providers/http.js";
 import { cached } from "./market.js";
 import { getProviderKey } from "./settings.js";
+import { getSecContact } from "./pepites.js";
+import { secUserAgent } from "../providers/sec.js";
 
 const FINNHUB = "Finnhub (finnhub.io)";
 const NASDAQ = "Nasdaq (nasdaq.com, calendrier des IPO)";
+const SEC = "SEC EDGAR (sec.gov), dossiers d'introduction déposés (S-1, F-1) et prospectus définitifs (424B4)";
 const TTL = 6 * 3600_000;
 /** Une réponse vide est redemandée au bout de 30 min, pour ne pas rester bloqué 6 h sur un calendrier vide. */
 const EMPTY_TTL = 30 * 60_000;
@@ -121,6 +124,7 @@ export function parseNasdaq(j: NasdaqCalendar): IpoRow[] {
 
 const NASDAQ_HEADERS = {
   "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  accept: "application/json, text/plain, */*",
   "accept-language": "en-US,en;q=0.9",
   origin: "https://www.nasdaq.com",
   referer: "https://www.nasdaq.com/",
@@ -175,15 +179,71 @@ async function fromNasdaq(now: Date): Promise<IpoRow[]> {
     const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1));
     const ym = `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`;
     try {
-      const j = await getJson<NasdaqCalendar>("Nasdaq", `https://api.nasdaq.com/api/ipo/calendar?date=${ym}`, NASDAQ_HEADERS);
+      const j = await getJson<NasdaqCalendar>("Nasdaq", `https://api.nasdaq.com/api/ipo/calendar?date=${ym}`, NASDAQ_HEADERS, 12_000);
       out.push(...parseNasdaq(j));
       ok++;
     } catch (e) {
-      errors.push((e as Error).message.replace("clé API refusée ou permissions insuffisantes", "accès refusé par le site"));
+      const msg = (e as Error).message;
+      errors.push(msg.replace("clé API refusée ou permissions insuffisantes", "accès refusé par le site"));
+      // Site bloqué ou muet : inutile d'attendre les autres mois.
+      if (ok === 0 && /injoignable|accès refusé|refusée|timeout|aborted/i.test(msg)) break;
     }
   }
   if (ok === 0 && errors.length) throw new Error(errors[0]);
   return out;
+}
+
+interface EftsHit { _id?: string; _source?: { ciks?: string[]; display_names?: string[]; file_date?: string; form?: string } }
+
+/** « Acme Corp  (ACME)  (CIK 0001234567) » → nom et ticker éventuel. */
+export function parseDisplayName(dn: string): { name: string; ticker: string | null } {
+  const name = dn.split(/\s+\(/)[0]!.trim();
+  const groups = [...dn.matchAll(/\(([^)]+)\)/g)].map((m) => m[1]!.trim()).filter((g) => !/^CIK\b/i.test(g));
+  return { name, ticker: groups[0]?.split(/[,\s]+/)[0] || null };
+}
+
+export function mapSecHits(hits: EftsHit[], status: "filed" | "priced"): IpoRow[] {
+  const byCik = new Map<string, IpoRow>();
+  for (const h of hits) {
+    const src = h._source ?? {};
+    const dn = src.display_names?.[0];
+    if (!dn || !src.file_date) continue;
+    const { name, ticker } = parseDisplayName(dn);
+    // Un dossier S-1/F-1 d'une société déjà cotée (elle a un ticker) sert à autre chose qu'une introduction : on l'écarte.
+    if (status === "filed" && ticker) continue;
+    const cik = src.ciks?.[0] ?? name;
+    const prev = byCik.get(cik);
+    if (prev && (prev.date ?? "") >= src.file_date) continue;
+    byCik.set(cik, {
+      date: src.file_date.slice(0, 10), name, symbol: ticker, exchange: null, status,
+      priceLow: null, priceHigh: null, shares: null, totalValue: null, source: SEC,
+    });
+  }
+  return [...byCik.values()];
+}
+
+/** SEC EDGAR, recherche officielle et gratuite : dépôts S-1/F-1 (dossier déposé) et 424B4 (prix fixé) des 30 derniers jours. */
+async function fromSec(contact: string, from: string, to: string): Promise<IpoRow[]> {
+  const ua = secUserAgent(contact);
+  const run = async (forms: string) => {
+    const out: EftsHit[] = [];
+    for (let page = 0; page < 3; page++) {
+      const r = await getJson<{ hits?: { hits?: EftsHit[]; total?: { value?: number } } }>(
+        "SEC",
+        `https://efts.sec.gov/LATEST/search-index?forms=${forms}&dateRange=custom&startdt=${from}&enddt=${to}&from=${page * 100}`,
+        { "user-agent": ua },
+        30_000,
+      );
+      const hits = r.hits?.hits ?? [];
+      out.push(...hits);
+      if (hits.length < 100) break;
+      await new Promise((res) => setTimeout(res, 200));
+    }
+    return out;
+  };
+  const filed = await run("S-1,F-1");
+  const priced = await run("424B4");
+  return [...mapSecHits(priced, "priced"), ...mapSecHits(filed, "filed")];
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(incorporated|inc|corp|corporation|ltd|limited|plc|holdings?|group|co|sa|nv|ag)$/g, "");
@@ -228,17 +288,21 @@ export async function ipoCalendar(userId: number, force = false) {
   const from = day(fromD);
   const to = day(toD);
 
-  const [fh, nq] = await Promise.all([
+  const contact = await getSecContact(userId);
+  const [fh, nq, sec] = await Promise.all([
     key
       ? load(`fh:ipo2:${from}`, force, FINNHUB, () => fromFinnhub(key, fromD, toD))
       : Promise.resolve({ rows: [] as IpoRow[], status: { name: FINNHUB, used: false, count: 0, fetchedAt: null, stale: false, error: null, note: "Pas de clé Finnhub enregistrée : source non utilisée." } satisfies IpoSourceStatus }),
     load(`nq:ipo:${from.slice(0, 7)}`, force, NASDAQ, () => fromNasdaq(now), "Calendrier public sans clé (service non officiel, peut changer)."),
+    contact
+      ? load(`sec:ipo:${from}`, force, SEC, () => fromSec(contact, from, day(now)), "Source officielle. Donne les dépôts de dossiers et les prix fixés, pas les dates futures.")
+      : Promise.resolve({ rows: [] as IpoRow[], status: { name: SEC, used: false, count: 0, fetchedAt: null, stale: false, error: null, note: "Adresse e-mail de contact SEC non renseignée (page Pépites du marché) : source non utilisée." } satisfies IpoSourceStatus }),
   ]);
 
-  const rows = mergeIpo([fh.rows, nq.rows])
+  const rows = mergeIpo([fh.rows, nq.rows, sec.rows])
     .filter((r) => !r.date || (r.date >= from && r.date <= to))
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
-  const sources = [fh.status, nq.status];
+  const sources = [fh.status, nq.status, sec.status];
   const used = sources.filter((s) => s.used && (s.count > 0 || !s.error));
   const fetched = sources.map((s) => s.fetchedAt).filter(Boolean) as string[];
   const errors = sources.filter((s) => s.error).map((s) => `${s.name} : ${s.error}`);
@@ -252,5 +316,6 @@ export async function ipoCalendar(userId: number, force = false) {
     to,
     rows,
     sources,
+    hasSecContact: Boolean(contact),
   };
 }

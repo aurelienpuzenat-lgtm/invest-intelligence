@@ -124,7 +124,7 @@ Levées de fonds annoncées par les startups, repérées automatiquement dans le
 
 ## Futures introductions en Bourse
 
-Calendrier des introductions des 30 derniers jours et des 3 prochains mois (sources : le calendrier public de Nasdaq, sans clé, et Finnhub si ta clé gratuite est enregistrée ; les deux sont fusionnés sans doublon), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine. Un encadré indique l'état de chaque source (nombre de lignes, date, erreur éventuelle) : si le calendrier est vide, tu sais pourquoi. Finnhub est interrogé par tranches de 30 jours, et une réponse vide est redemandée au bout de 30 minutes au lieu de 6 heures.
+Calendrier des introductions des 30 derniers jours et des 3 prochains mois (sources : le calendrier public de Nasdaq, sans clé ; Finnhub si ta clé gratuite est enregistrée ; et la recherche officielle de la SEC, dossiers S-1/F-1 et prospectus 424B4, si ton e-mail de contact SEC est renseigné ; le tout fusionné sans doublon), avec statut (dossier déposé, date annoncée, prix fixé, retirée), date, fourchette de prix, nombre d'actions et montant levé. Une fiche par entreprise rappelle les points d'attention et renvoie vers la recherche du prospectus officiel sur le site de la SEC. Couverture surtout américaine. Un encadré indique l'état de chaque source (nombre de lignes, date, erreur éventuelle) : si le calendrier est vide, tu sais pourquoi. Finnhub est interrogé par tranches de 30 jours, et une réponse vide est redemandée au bout de 30 minutes au lieu de 6 heures.
 
 ## Assistant IA
 
