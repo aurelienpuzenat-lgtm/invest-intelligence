@@ -14,3 +14,4 @@ export * from "./analysis/gems.js";
 export * from "./analysis/scenarios.js";
 export * from "./analysis/ipo.js";
 export * from "./analysis/simulator.js";
+export * from "./analysis/daily.js";

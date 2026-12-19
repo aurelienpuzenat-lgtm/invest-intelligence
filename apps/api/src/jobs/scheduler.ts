@@ -9,6 +9,7 @@ import { refreshAnalysis } from "../services/analysis.js";
 import { getProviderKey } from "../services/settings.js";
 import { refreshPepites } from "../services/pepites.js";
 import { refreshOpportunities } from "../services/opportunities.js";
+import { morningDaily } from "../services/daily.js";
 
 /**
  * Tâches automatiques (heure de Paris) :
@@ -55,6 +56,12 @@ export function startScheduler() {
   new Cron("30 7 * * *", { timezone: tz, protect: true }, async () => {
     const uid = await firstUserId();
     if (uid) await runJob("opportunites", async () => ({ result: null, message: await refreshOpportunities(uid) }));
+  });
+
+  // Conseils du jour : commentaire IA rédigé à 8 h 30 (après les cours et les opportunités), si l'IA choisie est gratuite.
+  new Cron("30 8 * * *", { timezone: tz, protect: true }, async () => {
+    const uid = await firstUserId();
+    if (uid) await runJob("conseils", async () => ({ result: null, message: await morningDaily(uid) }));
   });
 
   // Pépites du marché (comptes annuels SEC) : chaque dimanche à 5 h.

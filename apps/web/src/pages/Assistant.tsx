@@ -344,7 +344,7 @@ function Settings({ data }: { data: ConfigResponse }) {
 }
 
 /** Mise en forme simple des réponses (gras, titres, listes), sans HTML injecté. */
-function RichText({ text }: { text: string }) {
+export function RichText({ text }: { text: string }) {
   const inline = (s: string): ReactNode[] =>
     s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>));
   const blocks: ReactNode[] = [];

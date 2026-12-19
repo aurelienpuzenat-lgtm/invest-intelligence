@@ -262,3 +262,21 @@ export async function ollamaModels(url: string): Promise<string[]> {
   const r = await getJson<{ models?: Array<{ name: string }> }>("Ollama", `${url.replace(/\/$/, "")}/api/tags`, {}, 5_000);
   return (r.models ?? []).map((m) => m.name);
 }
+
+/** Demande ponctuelle au fournisseur choisi dans les réglages de l'assistant (sans historique de conversation). */
+export async function aiComplete(userId: number, system: string, prompt: string): Promise<{ text: string; provider: AiProvider; model: string; costUsd: number | null }> {
+  const cfg = await getAssistantConfig(userId);
+  const messages: ChatMessage[] = [{ role: "user", content: prompt }];
+  if (cfg.provider === "groq") {
+    const key = await getProviderKey(userId, "groq");
+    if (!key) throw new Error("Clé Groq manquante : crée-la gratuitement sur console.groq.com puis colle-la dans Paramètres.");
+    return { text: await callGroq(key, cfg.groqModel, system, messages), provider: "groq", model: cfg.groqModel, costUsd: 0 };
+  }
+  if (cfg.provider === "ollama") return { text: await callOllama(cfg.ollamaUrl, cfg.ollamaModel, system, messages), provider: "ollama", model: cfg.ollamaModel, costUsd: 0 };
+  const key = await getProviderKey(userId, "anthropic");
+  if (!key) throw new Error("Clé Claude manquante : crée-la sur console.anthropic.com puis colle-la dans Paramètres.");
+  const r = await callClaude(key, cfg.claudeModel, system, messages);
+  if (r.refused) throw new Error("Claude a refusé de rédiger ce commentaire. Essaie un autre fournisseur dans l'Assistant IA.");
+  const price = CLAUDE_MODELS[r.served] ?? CLAUDE_MODELS[cfg.claudeModel];
+  return { text: r.text, provider: "claude", model: r.served, costUsd: price ? (r.usage.input_tokens * price.input + r.usage.output_tokens * price.output) / 1e6 : null };
+}

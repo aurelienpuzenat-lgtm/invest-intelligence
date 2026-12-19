@@ -106,6 +106,18 @@ Une vue par compte (Trading 212, Bitpanda…) : total du compte, placements, liq
 
 Des petites et moyennes entreprises cotées aux États-Unis repérées dans leurs comptes annuels officiels (SEC EDGAR, gratuit, sans clé) : chiffre d'affaires entre 20 M$ et 2 Md$, en hausse d'au moins 10 % sur un an. Chacune reçoit une note sur 100 (croissance 35, marge nette 25, trésorerie générée par l'activité 25, fonds propres 15), avec le lien vers le rapport officiel. Avec la clé Finnhub, la capitalisation boursière est vérifiée et les entreprises de plus de 10 Md$ sont écartées. Analyse chaque dimanche à 5 h, ou à la demande. La SEC exige une adresse e-mail de contact : la page la demande une fois (bouton « Utiliser mon e-mail de connexion »), et elle n'est envoyée qu'à la SEC. L'état de la dernière analyse (réussie ou en échec, avec la raison) est affiché. Ce sont des pistes à étudier, pas des recommandations.
 
+## Conseils du jour
+
+Chaque jour, une page résume ce que les signaux du marché font ressortir : **ce que j'étudierais** et **ce que j'éviterais**, avec les raisons chiffrées de chaque piste.
+
+- **Humeur du marché** : variation de la dernière séance des grands indices et des secteurs (ETF via Finnhub), cryptos via CoinGecko.
+- **À étudier** : titres détenus, suivis ou pépites qui cumulent tendance haussière, repli sur une entreprise bien notée ou bonne note financière, sans signal d'alerte grave.
+- **À éviter** : signal d'alerte grave (pertes, dette, chute du chiffre d'affaires…), tendance baissière, cours proche de son plus bas, forte volatilité, note faible, crypto qui chute ou flambe en 24 h, secteur en forte baisse.
+- **Consignes du jour** selon le marché et tes seuils de concentration, et les **actualités** à surveiller.
+- **Point du jour rédigé par l'IA** choisie dans l'Assistant, uniquement à partir de ces données : automatique chaque matin à 8 h 30 avec Groq ou Ollama (gratuits), sur bouton avec Claude (payant).
+
+Ce sont des pistes à vérifier, pas des ordres d'achat ou de vente.
+
 ## Opportunités du moment
 
 Pour chaque action, ETF ou crypto détenu, chaque titre de la liste de suivi et les 10 meilleures pépites du marché : trois scénarios de prix à 1, 3, 6 ou 12 mois (central = cours actuel ; optimiste et pessimiste = fourchette où le cours serait resté 8 fois sur 10 si les variations ressemblaient à celles de l'année passée), les zones de prix à surveiller (plus hauts et plus bas, moyennes 50 et 200 séances) et la condition qui invaliderait chaque scénario, avec un graphique du cours sur un an. Des signaux factuels (repli sur un titre bien noté, tendance, forte volatilité) mettent certains titres en avant. Cours : ceux déjà enregistrés pour le portefeuille, sinon Twelve Data (offre gratuite surtout américaine), sinon Yahoo Finance (gratuit, toutes places, service non officiel) ; cryptos : CoinGecko. Mis à jour chaque matin ; la raison est affichée pour chaque titre qui ne peut pas être chargé. Ce ne sont pas des prévisions.
