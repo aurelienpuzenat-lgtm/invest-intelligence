@@ -28,6 +28,7 @@ import { accountsOverview } from "../services/accounts.js";
 import { marketSnapshot } from "../services/marketwatch.js";
 import { opportunitiesOverview, refreshOpportunities } from "../services/opportunities.js";
 import { pepitesOverview, refreshPepites, setSecContact } from "../services/pepites.js";
+import { dailyOverview, generateDailyAi } from "../services/daily.js";
 import { chat, CLAUDE_MODELS, getAssistantConfig, GROQ_MODELS, ollamaModels, setAssistantConfig } from "../services/assistant.js";
 
 const PERIODS = ["1D", "7D", "1M", "3M", "6M", "1Y", "3Y", "ALL"] as const;
@@ -479,6 +480,16 @@ export async function apiRoutes(app: FastifyInstance) {
   app.post("/api/opportunities/refresh", async (req) => {
     startOpp(uid(req));
     return { ok: true };
+  });
+
+  // ---------- Conseils du jour ----------
+  app.get("/api/daily", async (req) => dailyOverview(uid(req)));
+  app.post("/api/daily/ai", async (req, reply) => {
+    try {
+      return await generateDailyAi(uid(req));
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
   });
 
   // ---------- Pépites du marché ----------
